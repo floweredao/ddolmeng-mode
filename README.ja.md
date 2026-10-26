@@ -13,7 +13,7 @@ Ddolmeng モードは、コーディングエージェントのセッション�
 ## インストール
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/sisyphuslabs/omo-dori-mode-experimental/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/floweredao/ddolmeng-mode/main/install.sh | bash
 ```
 
 リポジトリを `~/.ddolmeng/src` に取得し、スキルを `~/.agents/skills/ddolmeng-mode` にリンクし、`bun link` で `ddolmeng` を PATH に通し、設定の例を `~/.ddolmeng/config.json` にコピーします。エージェントが別の場所からスキルを読む場合は `SKILLS_DIR` を指定してください。

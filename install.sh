@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Installs the ddolmeng-mode skill and the `ddolmeng` CLI.
-# Usage: curl -fsSL https://raw.githubusercontent.com/sisyphuslabs/omo-dori-mode-experimental/main/install.sh | bash
+# Usage: curl -fsSL https://raw.githubusercontent.com/floweredao/ddolmeng-mode/main/install.sh | bash
 # Needs: git, bun 1.3+. Optional env: DDOLMENG_SRC (clone dir), SKILLS_DIR (where your agent loads skills).
 set -euo pipefail
 
-repo="https://github.com/sisyphuslabs/omo-dori-mode-experimental.git"
+repo="https://github.com/floweredao/ddolmeng-mode.git"
 src="${DDOLMENG_SRC:-$HOME/.ddolmeng/src}"
 skills="${SKILLS_DIR:-$HOME/.agents/skills}"
 

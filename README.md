@@ -13,7 +13,7 @@ It ships as a skill (`skills/ddolmeng-mode/SKILL.md` plus references) and a smal
 ## Install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/sisyphuslabs/omo-dori-mode-experimental/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/floweredao/ddolmeng-mode/main/install.sh | bash
 ```
 
 This clones the repo to `~/.ddolmeng/src`, links the skill into `~/.agents/skills/ddolmeng-mode`, puts `ddolmeng` on your PATH with `bun link`, and copies an example config to `~/.ddolmeng/config.json`. Set `SKILLS_DIR` if your agent loads skills from somewhere else.
