@@ -1,5 +1,5 @@
 {
-  "stateDir": "~/.dori/state",
+  "stateDir": "~/.ddolmeng/state",
   "laneWorkspace": "lanes",
   "workspaces": [
     "lanes"
