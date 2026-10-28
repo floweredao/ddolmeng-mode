@@ -33,21 +33,36 @@ skipped() { [[ "$skip" == *" $1 "* ]]; }
 optional_names="iphone aside computer wrangler tailscale instabox skills"
 choices="$HOME/.ddolmeng/optional-tools"
 want() {
-  local name="$1" what="$2" a="" listed=" ${DDOLMENG_OPTIONAL:-} "
+  local name="$1" what="$2" a="" listed=" ${DDOLMENG_OPTIONAL:-} " cached
+  eval "cached=\${opt_$name:-}"
+  [ -z "$cached" ] || { [ "$cached" = yes ]; return; }
   if [[ "$listed" == *" all "* || "$listed" == *" $name "* ]]; then a=yes
   elif [ -f "$choices" ] && grep -q "^$name " "$choices"; then a="$(sed -n "s/^$name //p" "$choices" | tail -1)"; [ "$a" = yes ]; return
   elif [ -t 0 ]; then
-    read -r -t 60 -p "Optional: $what? [y/N] " a || { echo; echo "no answer: skipping $name"; return 1; }
+    read -r -t 60 -p "Optional: $what? [y/N] " a || { echo; echo "no answer: skipping $name"; eval "opt_$name=no"; return 1; }
     case "$a" in [yY]*) a=yes ;; *) a=no ;; esac
   else
-    return 1
+    eval "opt_$name=no"; return 1
   fi
   mkdir -p "$(dirname "$choices")"; { [ -f "$choices" ] && grep -v "^$name " "$choices"; echo "$name $a"; } > "$choices.tmp" || true
   mv "$choices.tmp" "$choices"
+  eval "opt_$name=$a"
   [ "$a" = yes ]
+}
+# Ask every optional question up front, before any installer can read the terminal; later calls reuse the answer.
+ask_optional() {
+  want iphone "iPhone control (iPhone-use MCP, needs Xcode and a USB iPhone)" || true
+  want aside "Aside browser CLI and MCP" || true
+  want computer "computer use (Screen Recording, Input Monitoring, Developer Tools for herdr; setup.md 12)" || true
+  want wrangler "wrangler for Cloudflare Pages" || true
+  want tailscale "Tailscale" || true
+  want instabox "instabox cloud Linux VMs" || true
+  want skills "shared skills (k-skill, visual-learning, stylegallery)" || true
 }
 # official installer, run only when the tool is missing: get <command> <installer URL> <shell>
 get() { have "$1" || skipped tools || { echo "installing $1"; curl -fsSL "$2" | "$3"; } || todo+=("$1 install failed: curl -fsSL $2 | $3"); }
+
+ask_optional
 
 # 1. Base CLIs. Versions of the npm tools are the ones this setup was verified with.
 get bun https://bun.sh/install bash
