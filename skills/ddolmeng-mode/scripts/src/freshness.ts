@@ -1,6 +1,6 @@
 import { fill } from "./config.ts";
-import type { FlowDeps } from "./done-flow.ts";
-import { readScreen, sendVerified } from "./panes.ts";
+import { type FlowDeps, tellLane } from "./done-flow.ts";
+import { ackSeen, readScreen } from "./panes.ts";
 import { type Lane, statusOf } from "./registry.ts";
 
 export const lastReportLine = (screen: string, key: string): string | null => {
@@ -18,7 +18,9 @@ export const scrubForThread = (line: string, home: string): string =>
     .replace(/`/g, "'")
     .trim();
 
-export type SweepAct = { readonly kind: "nudged" | "posted" | "no-report"; readonly lane: string; readonly detail: string };
+export type SweepAct = { readonly kind: "nudged" | "posted" | "no-report" | "unacked" | "not-sent"; readonly lane: string; readonly detail: string };
+
+const ACK_AFTER_MS = 3 * 60_000;
 
 const lastHeard = (lane: Lane): number => lane.lastReplyAt ?? Date.parse(lane.openedAt);
 
@@ -30,9 +32,18 @@ export const freshnessTick = async (deps: FlowDeps, home: string): Promise<Sweep
     const heard = lastHeard(lane);
     const silentMin = Math.round((now - heard) / 60_000);
     let current = lane;
+    const msg = current.lastMsg;
+    if (msg && !msg.acked && !msg.flagged && now - msg.at >= ACK_AFTER_MS) {
+      const problem: SweepAct | null = !msg.ok
+        ? { kind: "not-sent", lane: lane.key, detail: `${msg.id} ${msg.reason ?? ""}`.trim() }
+        : ackSeen(await readScreen(deps.run, lane.pane, 200), msg.id) ? null : { kind: "unacked", lane: lane.key, detail: `${msg.id} no ACK after ${Math.round((now - msg.at) / 60_000)} min` };
+      if (problem) acts.push(problem);
+      current = { ...current, lastMsg: { ...msg, ...(problem ? { flagged: true } : { acked: true }) } };
+      await deps.registry.write(current);
+    }
     if (silentMin >= deps.config.nudgeAfterMin && (current.lastNudgeAt ?? 0) < heard) {
-      await sendVerified(deps.run, deps.clock, lane.pane, `[LEAD] your work thread has had no update for ${silentMin} min. Post a 1-2 sentence progress line (done since last, next) and keep its status true.`);
-      current = { ...current, lastNudgeAt: now };
+      await tellLane(deps, current, `[LEAD] your work thread has had no update for ${silentMin} min. Post a 1-2 sentence progress line (done since last, next) and keep its status true.`);
+      current = { ...((await deps.registry.read(lane.key)) ?? current), lastNudgeAt: now };
       await deps.registry.write(current);
       acts.push({ kind: "nudged", lane: lane.key, detail: `${silentMin} min silent` });
     }

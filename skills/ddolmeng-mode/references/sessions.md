@@ -67,14 +67,14 @@ When the owner writes in a closed lane's thread, reopen its recorded session in 
 
 ## Messaging a session
 
-Before you type into a pane:
+Send with `ddolmeng tell <key> --text T` (the done flow and the freshness nudge use the same path, `sendVerified`). It:
 
-1. check it runs a live agent (`herdr pane process-info --pane <id>`), not a shell, a stopped agent or a startup screen;
-2. read it (`herdr pane read <id> --source recent-unwrapped --lines 40`) and confirm the input line is empty and no approval or question prompt is open;
-3. send once, as one argument (the scripts' `sendVerified` does this);
-4. read the pane again: if your text is still on the input line, press Enter again, then re-check.
+1. refuses a pane that runs no agent (a shell, a stopped agent) or whose herdr agent state is not `idle`, `working` or `done`: `blocked` means an approval or question prompt is open, `unknown` a startup screen or a dead agent;
+2. refuses when the input line is not empty, so it never appends to text someone is typing;
+3. sends once, as one argument, with a unique id appended: `[msg:<id>]`;
+4. reads the pane again. If the text is still on the input line it re-checks the agent state and presses Enter one more time at most; it never resends and never keeps pressing Enter. A refusal prints `NOT_SENT <key> <id> <reason>` (exit 2); read the pane and decide yourself.
 
-Exit code 0 and echoed input are not proof the agent got the message. A reply from the session, or its record of handling the message, is.
+Exit code 0 and echoed input are not proof the agent got the message. The lane footer tells every lane to answer `ACK <id>` first. `ddolmeng freshness` reads the pane 3 minutes after each message and prints `UNACKED <key> <id>` once when no ACK line is there (or `NOT-SENT` when the send was refused). Treat that as "not received": look at the pane, never resend blindly.
 
 ## Watching
 

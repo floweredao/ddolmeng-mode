@@ -33,6 +33,14 @@ Expect 2-3 minutes until the lead is back and about a minute per open lane. Mess
 
 To run the switch without the lead's own pane dying under it, put steps 2-5 in a one-shot LaunchAgent script that posts its progress to the owner's thread (`~/.ddolmeng/thread-send.sh`), since a script run inside herdr dies with the server.
 
+## After every login: lead resume
+
+herdr restores the layout at login, but every pane comes back as a plain shell. `dev.ddolmeng.lead-resume` (`assets/lead-resume.sh`, written by `install.sh` to `~/.ddolmeng/lead-resume.sh` with `assets/lead-resume.plist.template`) runs once per login: it waits for the herdr server and the lead pane, starts `cd <leadCwd> && omo --session <leadSession>` there unless an omo already runs in that pane or that session runs anywhere, waits until herdr sees the agent idle, and sends it one line asking it to check that each monitor runs once and the Discord gateway is alive. Lanes are not resumed; the lead decides. Status goes to `resumeThread`, the log to `~/.ddolmeng/state/lead-resume.log`. Without `leadSession` in the config it does nothing.
+
+Test it against a throwaway herdr session, never the real server: `HERDR_SOCKET_PATH=<throwaway socket> LEAD_CMD=<fake agent> NOTIFY_THREAD= LOG=/tmp/lr.log ~/.ddolmeng/lead-resume.sh`. A second run must log `omo already running ... nothing to do`.
+
+FileVault blocks macOS automatic login, so after an unplanned reboot the owner types the password once at the FileVault screen and everything above follows. For a planned reboot, `sudo fdesetup authrestart` skips that screen once.
+
 ## Rollback
 
 ```sh

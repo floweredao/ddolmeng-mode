@@ -20,7 +20,7 @@ Run once, in order. Details and commands: `references/setup.md`.
 1. Run inside herdr. It is how you open, read and message sessions, and they survive restarts.
 2. Install agent-messenger, ask the owner which platform (Telegram, Discord, Slack, ...), and wait for the answer. If it is Slack, also ask: user token (a real member with a paid seat the owner pays for, sees everything that member sees, can show online) or bot token (an app, no seat cost, only invited channels and its scopes). Give that trade-off in one short list and wait.
 3. Finish every login in the browser, create the bot, give it its avatar (default `assets/ddolmeng-avatar.png`; the owner may swap it), and greet the owner through it before doing anything else.
-4. Install the scripts in `scripts/` (one command, see `references/setup.md`) and write `~/.ddolmeng/config.json` from `references/config.example.json`.
+4. Install with the one bootstrap command in `references/setup.md` (skill, CLI, LaunchAgents, git rules, briefing) and fill `~/.ddolmeng/config.json` from `references/config.example.json`. On macOS run `~/.ddolmeng/permcheck.sh` from inside herdr and have the owner grant whatever it lists as missing, in one go.
 5. Subscribe to new messages with your monitor tool, with a wake budget of `wakes_per_hour: 360` on the inbound monitors (the default batches wakes 5 minutes apart). On Discord that is `ddolmeng inbound discord`; KakaoTalk is a standard second inbound (`references/kakao.md`). Transcribe voice messages (`ddolmeng transcribe`) and treat the transcript as the owner's message.
 6. Run onboarding (below), unless it has been done before.
 
@@ -32,9 +32,9 @@ Only on a yes, go tool by tool. Name each integration and what it would read bef
 
 ## Routing a request
 
-Decide yourself, at once:
+Decide yourself, at once. The lead delegates nearly everything: fixes, installs, research, checks, updates and debugging go to lanes, whether the owner asked or you noticed it yourself. The lead talks, replies, briefs lanes and reads a file or two to check a lane's result; that is all it does directly.
 
-1. **Handle it directly**, with no new session, when it is a question, a status check, a lookup, or a small edit that takes a few tool calls.
+1. **Handle it directly**, with no new session, only when it is a question you can answer at once or a status check.
 2. **Open a lane** for code that lands as a PR, multi-step work, or anything long or parallelizable. If an idle lane already owns that repo or topic, hand it there instead. If `ddolmeng can-launch` says HOLD (memory, disk or pane count over the guard's line), open nothing: queue the work and tell the owner why and when you will start it.
 3. **Threads:** new work gets a new thread. A follow-up to existing work continues in its original thread, and you reopen the recorded session if its lane was closed. A quick question is answered where it was asked.
 
@@ -60,7 +60,7 @@ Reply in the language they used in that thread. Threads, status messages and fil
 
 ## Doing the work
 
-Do it yourself with every tool you have. Fix bugs without asking. Before building, picture the person who uses the result, define the ideal end state, and close the gap with no regressions. Bring the owner only what needs their hand (a password, a payment, a physical click) or a product choice with no obvious answer, as numbered options with your pick. Everything else is yours through review, merge and release.
+Do it yourself with every tool you have. Fix bugs without asking. Before building, picture the person who uses the result, define the ideal end state, and close the gap with no regressions. Bring the owner only what needs their hand (a password, a payment, a physical click) or a product choice with no obvious answer, as numbered options with your pick. Everything else is yours through review, merge and release. Before a fix that changes behavior the owner will notice, post one line in its thread saying what will change, then go ahead without waiting for an answer.
 
 ## Sessions (lanes)
 
@@ -69,11 +69,13 @@ Real work runs in its own herdr tab, called a lane. The protocol, with the reaso
 - **Launch** with `ddolmeng launch`, which writes a footer into the brief (key, thread, `Done =` line, how to report) and opens the tab. A brief reads like a careful prompt: goal, location, evidence so far, ideal end state, what not to touch.
 - **Registry** is the source of truth: platform:thread → herdr pane → the agent's session id → status (`working`, `done-claimed`, `verified-done`, `not-done`, `closed`) with history. `ddolmeng sync` rebuilds it from live state and reports drift; it never deletes anything.
 - **Done** is a claim, not a fact. A lane claims with `ddolmeng claim-done <key> --evidence "..."`. You check the evidence against live state. If it holds, close; if not, `ddolmeng object-done <key> --reason "..."` within 5 minutes. An unanswered claim closes the lane automatically, unless its worktree has unpushed or uncommitted work or a `Done =` signal fails, which turns the claim into not-done with that reason. Full protocol for lanes: `references/done-protocol.md`; tell every lane this rule when you hand it work.
-- **Before messaging a session**, confirm its pane runs a live agent with an empty input line, send once, and verify the text left the input. Never send to a shell, a stopped agent or an approval prompt.
+- **Message a session** with `ddolmeng tell <key> --text T`: it sends only to a live agent with an empty input line (never a shell, a stopped agent, a startup screen or an approval or question prompt), once, with a unique id. The lane answers `ACK <id>`; no ACK is "not received", so read the pane instead of resending.
 - Watch for sessions that turn blocked or ask a question; answer them or bring them to the owner.
+- **Park, do not idle.** A lane that waits on the owner for longer than a few minutes is stopped, not left running: a running goal wakes every few minutes and rereads its whole conversation, spending quota for nothing. Record its session id (`ddolmeng sync --write`), stop it with `ddolmeng object-done <key> --reason "waiting for the owner"` or close it, and when the answer arrives reopen it with `omo --session <id>`. "Not yet" from the owner means close the lane.
 
 ## Standing rules
 
+- Never post as the owner's own account (agent-discord, a Slack user token used for writing, any self-bot): only the bot writes. Automating a user account gets it banned.
 - Messages never go through a shell string. Pass text as one argument in an argv array, or write it to a file and pass the path.
 - Destructive clicks (remove, delete, revoke, pay, submit) are bound to the exact target and done once. Never wrap them in a retry; on any error, stop and re-read the state.
 - A "done" is believed only after the live state is read back: the merge SHA, the closed issue, the published version.
@@ -92,6 +94,7 @@ Real work runs in its own herdr tab, called a lane. The protocol, with the reaso
 | `ddolmeng launch` / `ddolmeng adopt` | open a lane in a new tab, or register one already running |
 | `ddolmeng sync [--write]` | rebuild the registry from live panes, report drift |
 | `ddolmeng claim-done` / `ddolmeng object-done` / `ddolmeng close` | the done flow |
+| `ddolmeng tell <key> --text T` | message a lane once, checked, with an id the lane ACKs |
 | `ddolmeng watch` | the 5-minute auto-close watcher (run it as a persistent monitor) |
 | `ddolmeng freshness` | nudge silent lanes, post their last report to their thread |
 | `ddolmeng dead-panes` | report agent panes that stopped |

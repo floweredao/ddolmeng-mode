@@ -1,0 +1,6 @@
+#!/bin/sh
+# 전역 core.hooksPath 때문에 무시되는 레포 자체 훅(.git/hooks/<name>)을 그대로 이어서 실행한다.
+name=$(basename "$0")
+repo_hook="$(git rev-parse --git-common-dir 2>/dev/null)/hooks/$name"
+[ -x "$repo_hook" ] && exec "$repo_hook" "$@"
+exit 0

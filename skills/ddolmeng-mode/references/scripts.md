@@ -24,6 +24,7 @@ Needs: bun 1.3+, herdr, git, and the GitHub CLI (`gh`) for `merged`/`closed` sig
 | `laneWorkspace` | current workspace | `launch` |
 | `workspaces` | all | `sync`, `dead-panes` |
 | `ignorePanes`, `leadPane` | none | panes the sweeps skip; `leadPane` is also where lanes report |
+| `leadSession`, `leadCwd`, `resumeThread` | none, home, none | `~/.ddolmeng/lead-resume.sh` after login: the lead's omo session id, where it starts, and the thread for its status lines (empty = none) |
 | `defaultCwd` | home | where lanes start, and the repo whose worktrees they own |
 | `agentCommand`, `defaultModel`, `launchKeywords` | `omo {prompt}`, no model | `launch`; `--model M` fills `{model}`, or is added as `--model M` before the prompt when the template has none |
 | `sessionsDir` | `~/.omo/agent/sessions` | session-id lookup |
@@ -73,7 +74,10 @@ Registers a lane that is already running.
 Prints `key | thread | pane | session | status` for every open lane and every unregistered agent pane, followed by drift. Read-only unless `--write`, which stores session ids.
 
 ### `ddolmeng claim-done [<key>] --evidence TEXT` / `ddolmeng object-done <key> --reason TEXT ...`
-The two halves of the done flow. Both message the lane's pane and check that Enter registered.
+The two halves of the done flow. Both message the lane's pane through the same checked send as `tell`.
+
+### `ddolmeng tell <key> --text TEXT`
+Messages a lane once: only when its pane runs an agent in a state that takes input (not `blocked` or `unknown`) with an empty input line. A unique `[msg:<id>]` is appended, at most one extra Enter is pressed, nothing is resent. Prints `TOLD <key> <id>`, or `NOT_SENT <key> <id> <reason>` and exits 2. The id is stored in the lane's `lastMsg` for the ACK check in `freshness`.
 
 ### `ddolmeng close <key> [--note TEXT]`
 Closes a lane now. Refuses (exit 2) unless every `Done =` signal reads back live. On success it marks the thread done through `hooks.threadDone`, closes the tab, and removes the lane's worktrees with a plain `git worktree remove`, which refuses a dirty worktree.
@@ -82,7 +86,7 @@ Closes a lane now. Refuses (exit 2) unless every `Done =` signal reads back live
 Runs forever. Every 30 seconds it prints each new claim once (`LANE_DONE_CLAIMED`). Claims older than `closeAfterMin` are settled: unpushed or uncommitted work and failing signals turn into objections (`LANE_NOT_DONE`); otherwise the lane is closed (`LANE_CLOSED`). The deadline lives in the registry, so a restart picks up where it left off.
 
 ### `ddolmeng freshness [--loop MIN]`
-For working lanes that have gone quiet: a nudge in the pane after `nudgeAfterMin`, then the lane's last `[REPORT]` line posted to its thread after `postAfterMin`, with home paths and pane ids scrubbed. Each happens once per silence.
+For working lanes that have gone quiet: a nudge in the pane after `nudgeAfterMin`, then the lane's last `[REPORT]` line posted to its thread after `postAfterMin`, with home paths and pane ids scrubbed. Each happens once per silence. It also checks the lane's last lead message: 3 minutes after it, a pane with no `ACK <id>` line gives `UNACKED <key> <id> ...` once, a refused send `NOT-SENT <key> <id> <reason>` once.
 
 ### `ddolmeng dead-panes [--loop MIN]`
 Prints `DEAD_PANE <id>` once per hour for a pane whose last lines match `deadPanePatterns`.

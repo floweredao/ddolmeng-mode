@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>herdr.collie</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>__HOME__/.local/share/collie/current/bin/collie</string>
+		<string>_exec-bridge</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>__HOME__/.local/share/collie/current</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HERDR_SOCKET_PATH</key>
+		<string>__HOME__/.config/herdr/herdr.sock</string>
+		<key>COLLIE_PORT</key>
+		<string>8787</string>
+		<key>HERDR_PLUGIN_CONFIG_DIR</key>
+		<string>__HOME__/.config/collie</string>
+		<key>COLLIE_PLUGIN_ROOT</key>
+		<string>__HOME__/.local/share/collie/current</string>
+		<key>COLLIE_TAILSCALE_HOSTS</key>
+		<string>__TAILSCALE_HOSTS__</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>5</integer>
+	<key>StandardOutPath</key>
+	<string>__HOME__/.config/collie/collie.log</string>
+	<key>StandardErrorPath</key>
+	<string>__HOME__/.config/collie/collie.log</string>
+</dict>
+</plist>
