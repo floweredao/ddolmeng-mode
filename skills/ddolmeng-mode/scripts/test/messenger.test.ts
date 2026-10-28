@@ -105,8 +105,25 @@ test("Discord messages are sent without pinging anyone and edited in place; thre
   await dc.edit("C1", "M1", "hello again");
   expect(await dc.startThread("C1", "M1", "[working] fix login")).toBe("T1");
   await dc.setThread("T1", { name: "[done] fix login", archived: true });
-  expect(JSON.parse(String(seen[0]?.body)).allowed_mentions).toEqual({ parse: [] });
+  expect(JSON.parse(String(seen[0]?.body)).allowed_mentions).toEqual({ parse: [], replied_user: false });
   expect(seen.map((r) => `${r.method} ${r.url.replace("https://discord.com/api/v10", "")}`)).toEqual(["POST /channels/C1/messages", "PATCH /channels/C1/messages/M1", "POST /channels/C1/messages/M1/threads", "PATCH /channels/T1"]);
+});
+
+test("a Discord reply to the owner's latest message carries message_reference without a ping; threads open in a channel with the owner added", async () => {
+  const { http, seen } = fakeHttp((req) => {
+    if (req.method === "GET") return ok([{ id: "M9", author: { id: "bot" } }, { id: "M8", author: { id: "owner" } }, { id: "M7", author: { id: "owner" } }]);
+    return ok({ id: req.url.endsWith("/threads") ? "T2" : "M10" });
+  });
+  const dc = new Discord(http, sleeps().clock, "b");
+  const latest = await dc.latestFrom("C1", "owner");
+  expect(latest).toBe("M8");
+  await dc.send("C1", "on it", latest);
+  expect(JSON.parse(String(seen[1]?.body))).toEqual({ content: "on it", allowed_mentions: { parse: [], replied_user: false }, message_reference: { message_id: "M8", fail_if_not_exists: false } });
+  expect(await dc.createThread("C1", "new job", ["owner"])).toBe("T2");
+  expect(JSON.parse(String(seen[2]?.body))).toEqual({ name: "new job", type: 11, auto_archive_duration: 10080 });
+  await dc.react("C1", "M8");
+  await dc.unreact("C1", "M8");
+  expect(seen.slice(3).map((r) => `${r.method} ${r.url.replace("https://discord.com/api/v10", "")}`)).toEqual(["PUT /channels/T2/thread-members/owner", "PUT /channels/C1/messages/M8/reactions/%F0%9F%91%80/@me", "DELETE /channels/C1/messages/M8/reactions/%F0%9F%91%80/@me"]);
 });
 
 test("the typing indicator is sent at once, repeats while work runs, and stops when it ends even on failure", async () => {

@@ -45,11 +45,11 @@ export const adoptLane = async (deps: FlowDeps, input: LaunchInput & { readonly 
 
 export const launchLane = async (deps: FlowDeps, input: LaunchInput): Promise<{ readonly lane: Lane; readonly startup: string }> => {
   await validateLaunch(deps, input);
-  const model = input.model ?? deps.config.defaultModel;
+  const model = input.model || deps.config.defaultModel;
   const cwd = input.cwd ?? deps.config.defaultCwd;
   const briefFile = Bun.file(input.brief);
   if (!(await briefFile.exists())) throw new LaunchError(`brief not found: ${input.brief}`);
-  const draft: Lane = { key: input.key, title: input.title, thread: input.thread ?? "none", brief: input.brief, done: input.done, cwd, model, openedAt: iso(deps.clock) };
+  const draft: Lane = { key: input.key, title: input.title, thread: input.thread ?? "none", brief: input.brief, done: input.done, cwd, ...(model ? { model } : {}), openedAt: iso(deps.clock) };
   await Bun.write(input.brief, `${(await briefFile.text()).replace(/\s*$/, "")}\n${footer(draft, deps.config.leadPane)}`);
   const created = await deps.run(["herdr", "tab", "create", ...(deps.config.laneWorkspace ? ["--workspace", deps.config.laneWorkspace] : []), "--cwd", cwd, "--label", input.key, "--no-focus"]);
   if (created.code !== 0) throw new LaunchError(`herdr tab create failed: ${created.err || created.out}`);
@@ -57,7 +57,7 @@ export const launchLane = async (deps: FlowDeps, input: LaunchInput): Promise<{ 
   const pane = made.root_pane.pane_id;
   const tab = made.tab_id ?? made.root_pane.tab_id;
   const prompt = `${deps.config.launchKeywords}. Read and execute the lane brief at ${input.brief} in full. You are the ${input.key} lane; report as the brief's footer says.`;
-  await deps.run(["herdr", "pane", "run", pane, fill(deps.config.agentCommand, { model, prompt }).map(quoteForPane).join(" ")]);
+  await deps.run(["herdr", "pane", "run", pane, agentArgv(deps.config.agentCommand, model, prompt).map(quoteForPane).join(" ")]);
   const lane: Lane = { ...draft, pane, ...(tab ? { tab } : {}) };
   await deps.registry.write(lane);
   await deps.clock.sleep(20_000);
@@ -66,3 +66,23 @@ export const launchLane = async (deps: FlowDeps, input: LaunchInput): Promise<{ 
 };
 
 export const quoteForPane = (arg: string): string => (/^[\w./:@=-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`);
+
+// With no model the agent picks its own default (and its fallback chain). A model given for a template
+// without {model} is passed as --model before the prompt instead of being dropped.
+export const agentArgv = (template: readonly string[], model: string, prompt: string): string[] => {
+  const hasModel = template.some((part) => part.includes("{model}"));
+  if (!model) {
+    const out: string[] = [];
+    for (let i = 0; i < template.length; i++) {
+      const part = template[i] ?? "";
+      if (part === "--model" && template[i + 1] === "{model}") { i++; continue; }
+      if (part.includes("{model}")) continue;
+      out.push(part);
+    }
+    return fill(out, { prompt });
+  }
+  if (hasModel) return fill(template, { model, prompt });
+  const at = template.findIndex((part) => part.includes("{prompt}"));
+  const withModel = at < 0 ? [...template, "--model", model] : [...template.slice(0, at), "--model", model, ...template.slice(at)];
+  return fill(withModel, { prompt });
+};

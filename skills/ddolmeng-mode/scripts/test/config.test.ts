@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
 
 import { fill, loadConfig } from "../src/config.ts";
+import { agentArgv } from "../src/launch.ts";
 import { withState } from "./fakes.ts";
 
 const state = withState();
@@ -21,7 +22,15 @@ test("a missing config file falls back to defaults and DDOLMENG_STATE_DIR wins o
   process.env.DDOLMENG_STATE_DIR = state.dir;
   const c = await loadConfig("/nonexistent/config.json", "/home/ana");
   expect(c.stateDir).toBe(state.dir);
-  expect(c.agentCommand).toEqual(["omo", "--model", "{model}", "{prompt}"]);
+  expect(c.agentCommand).toEqual(["omo", "{prompt}"]);
+  expect(c.defaultModel).toBe("");
+});
+
+test("launch passes --model only when one is asked for, whether or not the template has {model}", () => {
+  expect(agentArgv(["omo", "{prompt}"], "", "go")).toEqual(["omo", "go"]);
+  expect(agentArgv(["omo", "{prompt}"], "m1", "go")).toEqual(["omo", "--model", "m1", "go"]);
+  expect(agentArgv(["omo", "--model", "{model}", "{prompt}"], "", "go")).toEqual(["omo", "go"]);
+  expect(agentArgv(["omo", "--model", "{model}", "{prompt}"], "m2", "go")).toEqual(["omo", "--model", "m2", "go"]);
 });
 
 test("hook templates fill each argument separately, so text with spaces or quotes stays one argument", () => {
