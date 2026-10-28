@@ -13,13 +13,13 @@ xcode-select --install; brew install gh && gh auth login && gh auth setup-git &&
   gh repo clone floweredao/ddolmeng-mode ~/.ddolmeng/src && bash ~/.ddolmeng/src/install.sh
 ```
 
-`install.sh` installs every tool in sections 1-16 that is not on PATH yet, links this skill and the `ddolmeng` CLI, and writes the LaunchAgents, helpers and MCP entries. It never overwrites a file or restarts a running service, so it is safe to run again; it ends with a "Still to do" list. Run it again after each **owner** step that adds a tool. `DDOLMENG_SKIP="tools kakao iphone skills git"` skips parts.
+`install.sh` installs every tool in sections 1-9 that is not on PATH yet, links this skill and the `ddolmeng` CLI, and writes the LaunchAgents, helpers and MCP entries. Sections 10-16 are optional: it asks yes/no for each one before installing it (no answer in 60 seconds = skip). Without a terminal it installs none of them unless `DDOLMENG_OPTIONAL="iphone aside computer wrangler tailscale instabox skills"` (or `all`) names them. Answers are kept in `~/.ddolmeng/optional-tools`, so a rerun does not ask again; delete a line there to be asked again. It never overwrites a file or restarts a running service, so it is safe to run again; it ends with a "Still to do" list. Run it again after each **owner** step that adds a tool. `DDOLMENG_SKIP="tools kakao iphone skills git"` skips parts.
 
-Verify: `~/.ddolmeng/doctor.sh` (the rest of this file fixes each `MISSING` line).
+Verify: `~/.ddolmeng/doctor.sh` (the rest of this file fixes each `MISSING` line; optional tools that were not chosen print `skipped`).
 
 ## 1. Base tools
 
-- Installs: bun, jq, gh, gitleaks, node/npm, rust (cargo, for KakaoTalk), Tailscale.app, through Homebrew and bun's installer.
+- Installs: bun, jq, gh, gitleaks, node/npm, rust (cargo, for KakaoTalk), through Homebrew and bun's installer.
 - Verify: `bun --version && jq --version && gh --version && npm --version && cargo --version`.
 
 ## 2. herdr
@@ -28,8 +28,19 @@ herdr is the terminal multiplexer the Ddolmeng runs in. Every lane is a herdr ta
 
 - Installs: herdr (`curl -fsSL https://herdr.dev/install.sh | sh`); the server LaunchAgent `dev.herdr.server` (starts at login, restarted after a crash; loaded only when no server runs yet, otherwise written disabled, see `herdr-launchagent.md`); the post-login lead resume `dev.ddolmeng.lead-resume` with `~/.ddolmeng/lead-resume.sh`; the permission check `~/.ddolmeng/permcheck.sh`.
 - **owner** Start herdr once from the terminal app (`herdr`), open the lead pane and start the lead there: `cd ~/Documents/ddolmeng && omo`. Then write `leadPane` (`herdr pane current`), `leadSession` (the lead's omo session id), `leadCwd` and `resumeThread` into `~/.ddolmeng/config.json`. Keep FileVault on; reboot on purpose with `sudo fdesetup authrestart` (`herdr-launchagent.md`, After every login).
-- **owner** macOS permissions for herdr: section 12.
+- **owner** macOS permissions for herdr: below.
 - Verify: `herdr status server` says running, `launchctl print gui/$(id -u)/dev.herdr.server | grep state`, `ls ~/Library/LaunchAgents/dev.ddolmeng.lead-resume.plist`.
+
+### herdr's permissions (required)
+
+Privacy permissions belong to the process that started the agent. Once the herdr server runs under launchd, that is **herdr** (`~/.local/bin/herdr`), not the terminal app: grant everything to herdr. A rebuilt herdr (new ad-hoc signature), a new path, or starting the agent another way can drop them again, so run `~/.ddolmeng/permcheck.sh` after any such change.
+
+**owner** In System Settings > Privacy & Security, turn on herdr in each list (add it with + and Cmd+Shift+G `~/.local/bin/herdr` when it is missing):
+
+- Accessibility and Full Disk Access (KakaoTalk send, Notes): these take effect after a herdr server restart (`launchctl kickstart -k gui/$(id -u)/dev.herdr.server` ends every pane process, so the owner decides when).
+- Automation, under herdr: Reminders, Calendar, Notes, Contacts, KakaoTalk, System Events, Finder, Messages, Terminal. Microphone, Local Network. These apply at once.
+
+Verify: from inside herdr, `~/.ddolmeng/permcheck.sh --request` raises the prompts macOS can raise; then `~/.ddolmeng/permcheck.sh` must print no `MISSING` line for these (screen, input and camera lines belong to section 12 and may stay `MISSING` when computer use was not chosen). It builds `~/.ddolmeng/bin/permprobe` from `assets/permprobe/` with `swiftc` on first run; an app that does not answer in 10 seconds is waiting on a consent prompt.
 
 ## 3. omo and the global git rules
 
@@ -121,13 +132,13 @@ A scheduled job that prepares a post early must still post at its slot time: end
 Details: `references/kakao.md`.
 
 - Installs: lazykatok from the fork `github.com/floweredao/lazykatok` (main, it carries the send fixes), built with `cargo build --release` in `~/src/lazykatok`, run through the `~/.local/bin/lazykatok` wrapper; `~/.ddolmeng/kakao-filter.config.json`; the filter and sender are `ddolmeng kakao-filter` and `ddolmeng kakao-send`.
-- **owner** KakaoTalk desktop installed and logged in (keep it in Login Items). The Jev classifier key in the Keychain, service `com.speech2text.credentials`, account `jev` (`security add-generic-password -s com.speech2text.credentials -a jev -w`); allow the first access once. The item name comes from the owner's Speech2Text app, which is not needed for this. Accessibility and Automation for herdr (section 12).
+- **owner** KakaoTalk desktop installed and logged in (keep it in Login Items). The Jev classifier key in the Keychain, service `com.speech2text.credentials`, account `jev` (`security add-generic-password -s com.speech2text.credentials -a jev -w`); allow the first access once. The item name comes from the owner's Speech2Text app, which is not needed for this. Accessibility and Automation for herdr (section 2).
 - Verify: `lazykatok sync --source macos`, then one `ddolmeng kakao-send --chat <나와의 채팅 id> --text test` and see it in `lazykatok transcript`.
 
 ## 8. Mail (zele)
 
 - Installs: zele (`npm install -g zele@0.10.0`). Read-only by default: never `mail send`, `trash`, `archive`, `spam`, `mark` or `star` unless asked.
-- **owner** Gmail: `zele login --method google`, open the printed URL in Aside and approve. Naver: IMAP on (mail.naver.com > 환경설정 > POP3/IMAP; Naver turns it off after 90 unused days), an app password named "zele" from nid.naver.com > 보안설정 > 2단계 인증 > 애플리케이션 비밀번호, then `zele login imap --email <id>@naver.com --imap-user <id> --imap-host imap.naver.com --imap-port 993 --password "$(security find-generic-password -s zele-naver-imap -w)"` with a copy of the app password in Keychain service `zele-naver-imap`.
+- **owner** Gmail: `zele login --method google`, open the printed URL in the browser and approve. Naver: IMAP on (mail.naver.com > 환경설정 > POP3/IMAP; Naver turns it off after 90 unused days), an app password named "zele" from nid.naver.com > 보안설정 > 2단계 인증 > 애플리케이션 비밀번호, then `zele login imap --email <id>@naver.com --imap-user <id> --imap-host imap.naver.com --imap-port 993 --password "$(security find-generic-password -s zele-naver-imap -w)"` with a copy of the app password in Keychain service `zele-naver-imap`.
 - Verify: `zele whoami` shows both accounts `Authenticated`; `zele mail list --account <address> --limit 5`.
 
 ## 9. Apple apps (Reminders, Calendar, Notes, Contacts)
@@ -136,7 +147,11 @@ Details: `references/kakao.md`.
 - **owner** Automation for herdr: Reminders, Calendar, Notes, Contacts; Full Disk Access for herdr (Notes database). Error -1743 means automation was denied.
 - Verify: `osascript -e 'tell application "Reminders" to count lists'` (and `Calendar` `count calendars`, `Notes` `count notes`, `Contacts` `count people`); `ddolmeng apple-watch --once`.
 
-## 10. iPhone control (iPhone-use)
+## Optional tools (10-16): ask the owner first
+
+From here on every tool is optional. `install.sh` asks yes/no for each one before installing it, and an agent setting up by hand must ask the owner the same way: name the tool, what it is for, and what the owner will have to do, then wait. No answer means skip. `doctor.sh` prints `skipped` for the ones not chosen.
+
+## 10. iPhone control (iPhone-use, optional)
 
 - Installs: `github.com/zhongerxin/iPhone-use` cloned to `~/src/iPhone-use` at commit `3ce9c08`, and the `iphone_use` MCP server in `~/.omo/agent/mcp.json` (python3 `server/iphone_use.py`, analytics off, `DEVELOPER_DIR` set to Xcode because `xcode-select` usually points at the command line tools). New MCP tools load only in a new omo session.
 - **owner** iPhone on USB, trusted, unlocked, Developer Mode on, Settings > Developer > Enable UI Automation on. Xcode > Settings > Apple Accounts signed in with the owner's Apple ID (free Personal Team).
@@ -144,45 +159,38 @@ Details: `references/kakao.md`.
 - **WDA signing renewal:** a free team signs WebDriverAgent for 7 days. Before it expires, plug in and unlock the phone and run `pua_setup(action="build")` again, then `start` and `pua_ready`. After any reboot or unplug only `start` is needed while signing is valid. If signing fails, the owner signs in to Xcode's Apple Accounts again.
 - Verify: `pua_ready(recover=true)` gives `ready=true`; doctor.sh prints the signing expiry from the newest provisioning profile (`security cms -D -i <profile> | plutil -extract ExpirationDate raw -`).
 
-## 11. Browser (Aside)
+## 11. Browser (Aside, optional)
 
 - Installs: the Aside CLI (`curl -fsSL https://releases.aside.com/install.sh | bash`, update with `aside update`) and the `aside` MCP server in `mcp.json` (`aside mcp`), which gives every new session `mcp_aside_repl`, `mcp_aside_exec`, `mcp_aside_browser_profiles` and `mcp_aside_memory_search`.
 - **owner** Install Aside.app, sign in, keep it in Login Items, and sign the CLI in (`aside login`, confirm the code in Settings > Account > Devices). Profiles: the default profile is shinjoolife (`u0`); add the floweredao profile in Aside when lanes need that account, and pick it with `--profile <id>` (ids from `aside host profiles`). Passkeys, 2FA and password prompts are the owner's to answer on screen; never type them into chat or logs.
 - Verify: `aside account status` shows `signed in`; `aside host profiles` lists the profiles; `aside repl "console.log(1)"`.
 
-## 12. Computer use and macOS permissions
+## 12. Computer use (optional)
 
-Privacy permissions belong to the process that started the agent. Once the herdr server runs under launchd, that is **herdr** (`~/.local/bin/herdr`), not the terminal app: grant everything to herdr. A rebuilt herdr (new ad-hoc signature), a new path, or starting the agent another way can drop them again, so run `~/.ddolmeng/permcheck.sh` after any such change.
+- Installs: nothing; a yes makes `doctor.sh` run the full `permcheck.sh` every time.
+- **owner** On top of section 2, turn on herdr in: Screen & System Audio Recording and Input Monitoring (after a herdr server restart, the owner decides when), Camera, Automation for Ghostty and Aside, and Developer Tools (add herdr by hand; there is no prompt). For runs outside herdr, also add `~/.bun/bin/bun`, `~/.local/bin/omo` and `~/src/lazykatok/target/release/lazykatok` in Accessibility, Screen Recording and Full Disk Access.
+- Verify: `~/.ddolmeng/permcheck.sh` prints no `MISSING` line. Developer Tools cannot be read; check it by eye.
 
-**owner** In System Settings > Privacy & Security, turn on herdr in each list (add it with + and Cmd+Shift+G `~/.local/bin/herdr` when it is missing):
-
-- Screen & System Audio Recording, Accessibility, Input Monitoring, Full Disk Access (computer use, KakaoTalk send, Notes): these take effect after a herdr server restart (`launchctl kickstart -k gui/$(id -u)/dev.herdr.server` ends every pane process, so the owner decides when).
-- Automation, under herdr: Reminders, Calendar, Notes, Contacts, KakaoTalk, System Events, Finder, Messages, Ghostty, Aside, Terminal. Microphone, Camera, Local Network. These apply at once.
-- Developer Tools: add herdr by hand (there is no prompt).
-- Also add, in Accessibility, Screen Recording and Full Disk Access: `~/.bun/bin/bun`, `~/.local/bin/omo` and `~/src/lazykatok/target/release/lazykatok`, for runs outside herdr.
-
-Verify: from inside herdr, `~/.ddolmeng/permcheck.sh --request` raises the prompts macOS can raise; then `~/.ddolmeng/permcheck.sh` must print no `MISSING` line except apps that are not set up yet. It builds `~/.ddolmeng/bin/permprobe` from `assets/permprobe/` with `swiftc` on first run and checks screen, accessibility, input, microphone, camera, Full Disk Access (a read of Messages' `chat.db`) and each automation target; an app that does not answer in 10 seconds is waiting on a consent prompt. Developer Tools cannot be read; check it by eye.
-
-## 13. Publishing pages (wrangler, Cloudflare Pages)
+## 13. Publishing pages (wrangler, Cloudflare Pages, optional)
 
 - Installs: wrangler (`npm install -g wrangler@4.153.0`). No `wrangler login`; the token comes from the Keychain.
 - **owner** A Cloudflare API token with Pages edit rights and the account id, in Keychain service `ddolmeng-cloudflare`, accounts `api-token` and `account-id`.
 - Use: `export CLOUDFLARE_API_TOKEN="$(security find-generic-password -s ddolmeng-cloudflare -a api-token -w)" CLOUDFLARE_ACCOUNT_ID="$(security find-generic-password -s ddolmeng-cloudflare -a account-id -w)"`, then `wrangler pages deploy <dir> --project-name <project> --branch main`. Never echo the values.
 - Verify: with those two variables set, `wrangler whoami` and `wrangler pages project list`.
 
-## 14. Tailscale
+## 14. Tailscale (optional)
 
 - Installs: Tailscale.app (`brew install --cask tailscale-app`).
 - **owner** Log in, keep it in Login Items, and check the machine name: a reinstalled Mac often comes back as `<name>-1`, so rename it in the admin console or update every place that uses it.
 - Verify: `tailscale status --self`.
 
-## 15. Cloud Linux VMs (instabox)
+## 15. Cloud Linux VMs (instabox, optional)
 
 - Installs: instabox (`curl -fsSL https://api.instabox.sh/install.sh | sh`). For research and build offload; it cannot build Mac apps. Do not create, delete or resize machines, or spend money, without asking the owner.
 - **owner** `instabox login --provider google --no-browser`, open the URL in Aside, enter the code.
 - Verify: `instabox ls`.
 
-## 16. Shared skills
+## 16. Shared skills (optional)
 
 - Installs: the k-skill bundle (`npx --yes skills add NomaDamas/k-skill --all -g`, update with `npx -y @nomadamas/k-skill@0 update`), visual-learning (`git clone https://github.com/changeroa/visual-learning ~/.agents/skills/visual-learning`, then `bun install --frozen-lockfile && bun scripts/install-links.ts` in it), and stylegallery (`npm install -g stylegallery@0.1.19 && stylegallery setup`, which adds the `stylegallery-search` skill and the `stylegallery` MCP server).
 - **owner** Some k-skills need their own keys; `npx -y @nomadamas/k-skill@0 instruct k-skill-setup` lists them.
@@ -209,7 +217,7 @@ The first read of each Keychain item from a launchd job or a new binary raises "
 
 ## Last check, then first look around
 
-1. `~/.ddolmeng/doctor.sh --perms` prints no `MISSING` line (or only tools the owner chose to leave out).
+1. `~/.ddolmeng/doctor.sh` prints no `MISSING` line; optional tools the owner did not choose print `skipped`.
 2. Tell the lead "Ddolmeng mode". It arms the monitors in section 5, greets the owner through the bot, and adopts nothing until lanes exist.
 3. Point omo's memory at the lead's memory repo before the first real request, so the owner's rules (tone, delegation, threads, parked lanes) are there.
 4. Once the bot is live, explore the machine: running coding-agent sessions, the tools in use, recent logs. Write what you find into memory, and adopt any running lanes with `ddolmeng adopt`.
