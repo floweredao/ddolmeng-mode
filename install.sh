@@ -190,9 +190,12 @@ have aside && add_mcp aside "$(jq -n --arg a "$(command -v aside)" '{command:$a,
 if ! skipped skills; then
   [ -e "$skills/k-skill-setup" ] || npx --yes skills add NomaDamas/k-skill --all -g </dev/null || todo+=("k-skill install failed: npx --yes skills add NomaDamas/k-skill --all -g")
   vl="$skills/visual-learning"
-  if [ ! -d "$vl/.git" ]; then
-    git clone --quiet https://github.com/changeroa/visual-learning "$vl" && (cd "$vl" && bun install --frozen-lockfile --silent && bun scripts/install-links.ts) \
-      || todo+=("visual-learning install failed: see $vl/README.md, Install")
+  [ -d "$vl/.git" ] || git clone --quiet https://github.com/changeroa/visual-learning "$vl" || todo+=("visual-learning clone failed")
+  # omo reads it from $skills; link it only into the other clients' skill folders that exist (the helper refuses missing ones).
+  clients=""; for c in senpi:.senpi/agent/skills codex:.codex/skills claude:.claude/skills; do [ -d "$HOME/${c#*:}" ] && clients="$clients,${c%%:*}"; done
+  if [ -d "$vl/.git" ]; then
+    (cd "$vl" && { [ -d node_modules ] || bun install --frozen-lockfile --silent; } && { [ -z "$clients" ] || bun scripts/install-links.ts --clients "${clients#,}" >/dev/null; }) \
+      || todo+=("visual-learning setup failed: see $vl/README.md, Install")
   fi
   if have stylegallery && [ ! -e "$skills/stylegallery-search" ]; then stylegallery setup || todo+=("stylegallery setup failed: run it by hand"); fi
 fi
