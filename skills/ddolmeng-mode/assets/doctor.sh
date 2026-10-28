@@ -81,7 +81,12 @@ for a in Reminders Calendar Notes Contacts; do
 done
 check "apple-watch Notes read (Full Disk Access)" "Full Disk Access for herdr" test -r "$HOME/Library/Group Containers/group.com.apple.notes/NoteStore.sqlite"
 
+# Optional tools (setup.md 10-16): checked only when the owner said yes in install.sh (~/.ddolmeng/optional-tools).
+choices="$HOME/.ddolmeng/optional-tools"
+opt() { if grep -q "^$1 yes$" "$choices" 2>/dev/null; then return 0; fi; echo "skipped $2 (optional, not chosen)"; return 1; }
+
 # iPhone control
+if opt iphone "iPhone control"; then
 iu="${IPHONE_USE_SRC:-$HOME/src/iPhone-use}"
 if [ -f "$iu/server/iphone_use.py" ] && mcp_has iphone_use; then ok "iPhone-use MCP"; else no "iPhone-use: run install.sh with Xcode installed"; fi
 prof="$(ls -t "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/"*.mobileprovision 2>/dev/null | head -1)"
@@ -91,12 +96,20 @@ if [ -n "$prof" ]; then
 else
   no "WDA signing: no provisioning profile yet (pua_setup build, setup.md 10)"
 fi
+fi
 
 # Browser
+if opt aside "Aside browser"; then
 if have aside && t 20 aside account status 2>/dev/null | grep -q 'signed in'; then ok "Aside signed in"; else no "Aside: aside login (setup.md 11)"; fi
 check "Aside MCP" "run install.sh" mcp_has aside
+fi
+
+# Computer use: the full permission check runs with --perms, or always once the owner chose computer use
+perms=""; [ "${1:-}" = "--perms" ] && perms=1
+opt computer "computer use permissions" && perms=1
 
 # Publishing, Tailscale, cloud VMs
+if opt wrangler "wrangler"; then
 if have wrangler && key ddolmeng-cloudflare api-token && key ddolmeng-cloudflare account-id; then
   if CLOUDFLARE_API_TOKEN="$(security find-generic-password -s ddolmeng-cloudflare -a api-token -w)" \
      CLOUDFLARE_ACCOUNT_ID="$(security find-generic-password -s ddolmeng-cloudflare -a account-id -w)" t 30 wrangler whoami >/dev/null 2>&1; then
@@ -105,14 +118,21 @@ if have wrangler && key ddolmeng-cloudflare api-token && key ddolmeng-cloudflare
 else
   no "wrangler: npm install -g wrangler@4.153.0 and Keychain ddolmeng-cloudflare (api-token, account-id)"
 fi
+fi
+if opt tailscale "Tailscale"; then
 if have tailscale && t 10 tailscale status --self 2>/dev/null | grep -qv 'Logged out'; then ok "Tailscale ($(tailscale status --self 2>/dev/null | awk 'NR==1{print $2}'))"; else no "Tailscale: open Tailscale.app and log in"; fi
+fi
+if opt instabox "instabox"; then
 if have instabox && t 20 instabox ls >/dev/null 2>&1; then ok "instabox"; else no "instabox: instabox login --provider google --no-browser"; fi
+fi
 
 # Shared skills
+if opt skills "shared skills"; then
 skills="${SKILLS_DIR:-$HOME/.agents/skills}"
 check "k-skill bundle" "npx --yes skills add NomaDamas/k-skill --all -g" test -e "$skills/k-skill-setup/SKILL.md"
 check "visual-learning skill" "run install.sh" test -e "$skills/visual-learning/SKILL.md"
 if [ -e "$skills/stylegallery-search/SKILL.md" ] && mcp_has stylegallery; then ok "stylegallery skill + MCP"; else no "stylegallery: npm install -g stylegallery@0.1.19 && stylegallery setup"; fi
+fi
 
-if [ "${1:-}" = "--perms" ]; then "$(dirname "$(readlink "$0" || echo "$0")")/permcheck.sh" || missing=1; else echo "Permissions: run ~/.ddolmeng/permcheck.sh from inside herdr (or doctor.sh --perms)"; fi
+if [ -n "$perms" ]; then "$(dirname "$(readlink "$0" || echo "$0")")/permcheck.sh" || missing=1; else echo "Permissions: run ~/.ddolmeng/permcheck.sh from inside herdr (or doctor.sh --perms)"; fi
 exit "$missing"

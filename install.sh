@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Installs the Ddolmeng's own tools on a fresh Mac, in the order of references/setup.md: base CLIs, herdr (server
 # LaunchAgent, post-login lead resume, permission check), omo with the global git rules, agent-messenger and the
-# `ddolmeng` CLI, voice transcription, KakaoTalk (lazykatok from the floweredao fork), mail (zele), iPhone control
-# (iPhone-use), the Aside browser, wrangler, instabox, Tailscale and the shared skills (k-skill, visual-learning,
-# stylegallery). Logins and macOS permissions stay with the owner; `~/.ddolmeng/doctor.sh` checks every tool after.
+# `ddolmeng` CLI, voice transcription, KakaoTalk (lazykatok from the floweredao fork), mail (zele) and the Apple apps.
+# Optional, asked one by one (setup.md 10-16): iPhone control (iPhone-use), the Aside browser, computer use, wrangler,
+# Tailscale, instabox and the shared skills (k-skill, visual-learning, stylegallery). Logins and macOS permissions stay
+# with the owner; `~/.ddolmeng/doctor.sh` checks every tool after.
 # The repo is private, so bootstrap with gh (see references/setup.md):
 #   gh auth login && gh auth setup-git && gh repo clone floweredao/ddolmeng-mode ~/.ddolmeng/src && bash ~/.ddolmeng/src/install.sh
 # Safe to run again: a tool already on PATH is not reinstalled, an existing file is left alone, and a running service
 # is never restarted.
 # Env: DDOLMENG_SRC (clone dir), SKILLS_DIR (where your agent loads skills), LAZYKATOK_SRC (default ~/src/lazykatok),
 #   IPHONE_USE_SRC (default ~/src/iPhone-use), DDOLMENG_NO_LOAD=1 (write LaunchAgents, load none),
+#   DDOLMENG_OPTIONAL="iphone aside computer wrangler tailscale instabox skills" or "all" (optional tools to install
+#   without asking; with no terminal, none are installed unless listed here),
 #   DDOLMENG_SKIP="tools kakao iphone skills git" (parts to skip; "tools" skips every third-party installer).
 # Secrets are never written here: tokens come from env or the Keychain, by name only (references/setup.md).
 set -euo pipefail
@@ -24,6 +27,25 @@ export PATH="$HOME/.local/bin:$HOME/.bun/bin:/opt/homebrew/bin:$PATH"
 
 have() { command -v "$1" >/dev/null 2>&1; }
 skipped() { [[ "$skip" == *" $1 "* ]]; }
+# Optional tools (setup.md 10-16) are installed only on a yes. Answers are kept in ~/.ddolmeng/optional-tools
+# ("<name> yes|no") for reruns and doctor.sh. DDOLMENG_OPTIONAL="iphone aside computer wrangler tailscale instabox skills"
+# (or "all") says yes without asking; with no terminal, anything not listed is skipped. No answer in 60 s = skip.
+optional_names="iphone aside computer wrangler tailscale instabox skills"
+choices="$HOME/.ddolmeng/optional-tools"
+want() {
+  local name="$1" what="$2" a="" listed=" ${DDOLMENG_OPTIONAL:-} "
+  if [[ "$listed" == *" all "* || "$listed" == *" $name "* ]]; then a=yes
+  elif [ -f "$choices" ] && grep -q "^$name " "$choices"; then a="$(sed -n "s/^$name //p" "$choices" | tail -1)"; [ "$a" = yes ]; return
+  elif [ -t 0 ]; then
+    read -r -t 60 -p "Optional: $what? [y/N] " a || { echo; echo "no answer: skipping $name"; return 1; }
+    case "$a" in [yY]*) a=yes ;; *) a=no ;; esac
+  else
+    return 1
+  fi
+  mkdir -p "$(dirname "$choices")"; { [ -f "$choices" ] && grep -v "^$name " "$choices"; echo "$name $a"; } > "$choices.tmp" || true
+  mv "$choices.tmp" "$choices"
+  [ "$a" = yes ]
+}
 # official installer, run only when the tool is missing: get <command> <installer URL> <shell>
 get() { have "$1" || skipped tools || { echo "installing $1"; curl -fsSL "$2" | "$3"; } || todo+=("$1 install failed: curl -fsSL $2 | $3"); }
 
@@ -33,18 +55,15 @@ have git || { echo "git is required: xcode-select --install" >&2; exit 1; }
 if have brew; then
   if ! skipped tools; then
     for f in jq:jq gh:gh gitleaks:gitleaks npm:node cargo:rust; do have "${f%%:*}" || brew install --quiet "${f#*:}"; done
-    [ -z "$darwin" ] || [ -d /Applications/Tailscale.app ] || brew install --quiet --cask tailscale-app || todo+=("install Tailscale (brew install --cask tailscale-app)")
   fi
 else
-  todo+=("install Homebrew (https://brew.sh), then run install.sh again for jq, gh, gitleaks, node, rust and Tailscale")
+  todo+=("install Homebrew (https://brew.sh), then run install.sh again for jq, gh, gitleaks, node and rust")
 fi
 if have npm && ! skipped tools; then
-  for p in agent-messenger@2.39.1 zele@0.10.0 wrangler@4.153.0 stylegallery@0.1.19; do have "${p%@*}" || npm install -g --silent "$p"; done
+  for p in agent-messenger@2.39.1 zele@0.10.0; do have "${p%@*}" || npm install -g --silent "$p"; done
 fi
 get herdr https://herdr.dev/install.sh sh
 get omo https://get.omo.dev/install.sh bash
-get aside https://releases.aside.com/install.sh bash
-get instabox https://api.instabox.sh/install.sh sh
 have jq || todo+=("install jq (brew install jq): lead-resume, the MCP entries and doctor.sh need it")
 
 # 2. This repo: the skill, the `ddolmeng` CLI, the config and the helpers.
@@ -170,8 +189,9 @@ if ! skipped kakao; then
   fi
 fi
 
-# 6. iPhone control: iPhone-use (MCP server over WebDriverAgent), pinned to the commit verified here. Needs full Xcode.
-if [ -n "$darwin" ] && ! skipped iphone; then
+# Optional from here on (setup.md 10-16): each one is asked first, see want() above.
+# 10. iPhone control: iPhone-use (MCP server over WebDriverAgent), pinned to the commit verified here. Needs full Xcode.
+if [ -n "$darwin" ] && ! skipped iphone && want iphone "iPhone control (iPhone-use MCP, needs Xcode and a USB iPhone)"; then
   iu="${IPHONE_USE_SRC:-$HOME/src/iPhone-use}"
   if [ -d /Applications/Xcode.app ]; then
     [ -d "$iu/.git" ] || { git clone --quiet https://github.com/zhongerxin/iPhone-use.git "$iu" && git -C "$iu" checkout --quiet 3ce9c08; }
@@ -183,11 +203,30 @@ if [ -n "$darwin" ] && ! skipped iphone; then
   fi
 fi
 
-# 7. Browser: Aside's CLI doubles as its MCP server.
-have aside && add_mcp aside "$(jq -n --arg a "$(command -v aside)" '{command:$a, args:["mcp"], requestTimeoutMs:150000, startupTimeoutMs:5000}')"
+# 11. Browser: Aside's CLI doubles as its MCP server.
+if want aside "Aside browser CLI and MCP"; then
+  get aside https://releases.aside.com/install.sh bash
+  have aside && add_mcp aside "$(jq -n --arg a "$(command -v aside)" '{command:$a, args:["mcp"], requestTimeoutMs:150000, startupTimeoutMs:5000}')"
+fi
 
-# 8. Shared skills: the k-skill bundle, visual-learning, and stylegallery (its setup adds the skill and the MCP server).
-if ! skipped skills; then
+# 12. Computer use: nothing to install; the yes is recorded so doctor.sh runs the full permission check.
+[ -z "$darwin" ] || ! want computer "computer use (Screen Recording, Accessibility, Input Monitoring for herdr; setup.md 12)" \
+  || todo+=("computer use: grant the permissions in setup.md 12, then ~/.ddolmeng/permcheck.sh")
+
+# 13. Publishing pages.
+if want wrangler "wrangler for Cloudflare Pages" && ! have wrangler && have npm && ! skipped tools; then npm install -g --silent wrangler@4.153.0; fi
+
+# 14. Tailscale.
+if [ -n "$darwin" ] && want tailscale "Tailscale" && [ ! -d /Applications/Tailscale.app ] && ! skipped tools; then
+  { have brew && brew install --quiet --cask tailscale-app; } || todo+=("install Tailscale (brew install --cask tailscale-app)")
+fi
+
+# 15. Cloud Linux VMs.
+want instabox "instabox cloud Linux VMs" && get instabox https://api.instabox.sh/install.sh sh
+
+# 16. Shared skills: the k-skill bundle, visual-learning, and stylegallery (its setup adds the skill and the MCP server).
+if ! skipped skills && want skills "shared skills (k-skill, visual-learning, stylegallery)"; then
+  have stylegallery || { have npm && ! skipped tools && npm install -g --silent stylegallery@0.1.19; } || true
   [ -e "$skills/k-skill-setup" ] || npx --yes skills add NomaDamas/k-skill --all -g </dev/null || todo+=("k-skill install failed: npx --yes skills add NomaDamas/k-skill --all -g")
   vl="$skills/visual-learning"
   [ -d "$vl/.git" ] || git clone --quiet https://github.com/changeroa/visual-learning "$vl" || todo+=("visual-learning clone failed")
