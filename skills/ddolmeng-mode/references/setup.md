@@ -91,7 +91,7 @@ Arm these as persistent monitors in your own session. **Wake budget:** a monitor
 | done flow | `ddolmeng watch` | `^LANE_` | default |
 | dead panes | `ddolmeng dead-panes --loop 3` | `^DEAD_PANE` | default |
 | host guard | `ddolmeng guard --loop 1` | `^HOST_GUARD` | default |
-| freshness | `ddolmeng freshness --loop 5` | `^(NUDGED\|POSTED\|NO-REPORT)` | default |
+| freshness | `ddolmeng freshness --loop 5` | `^(NUDGED\|POSTED\|NO-REPORT\|UNACKED\|NOT-SENT)` | default |
 | Apple apps (macOS, optional) | `ddolmeng apple-watch` | `^APPLE_EVENT` | default |
 | Slack inbound (Slack only) | `ddolmeng inbound slack --loop 1` | `^INBOUND` | 360 |
 | presence (Slack only) | `ddolmeng presence slack` | `^PRESENCE_READY` | default |

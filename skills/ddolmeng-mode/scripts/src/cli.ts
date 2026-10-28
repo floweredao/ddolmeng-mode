@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 
 import { loadConfig } from "./config.ts";
 import { deadPaneTick } from "./dead-panes.ts";
-import { claimDone, closeLane, type FlowDeps, objectDone, watchTick } from "./done-flow.ts";
+import { claimDone, closeLane, type FlowDeps, objectDone, tellLane, watchTick } from "./done-flow.ts";
 import { freshnessTick } from "./freshness.ts";
 import { acquireSlot, pidAlive, releaseSlot } from "./heavy-slot.ts";
 import { guardTick, sampleHost } from "./host-guard.ts";
@@ -34,6 +34,7 @@ const USAGE = `ddolmeng <command> [options]
   sync   [--write]                     registry vs live panes; read-only unless --write
   claim-done [<key>] --evidence TEXT  key defaults to the lane registered for $HERDR_PANE_ID
   object-done <key> --reason TEXT [--reason TEXT ...]
+  tell   <key> --text TEXT             message a lane once, after checking its pane takes input; the lane answers ACK <id>
   close  <key> [--note TEXT]           close now (Done signals must read back live)
   watch                                long-running: emits LANE_* lines every 30 s
   freshness [--loop MIN]               nudge silent lanes, post their last report via hooks.threadReply
@@ -142,6 +143,13 @@ try {
       if (!reasons.length) die("--reason is required");
       console.log(await objectDone(deps, await lane(key ?? die("object-done needs a lane key")), reasons));
       break;
+    }
+    case "tell": {
+      const l = await lane(key ?? die("tell needs a lane key"));
+      if (!l.pane) die(`lane ${l.key} has no pane`);
+      const r = await tellLane(deps, l, need("text"));
+      console.log(r.ok ? `TOLD ${l.key} ${r.id}` : `NOT_SENT ${l.key} ${r.id} ${r.reason ?? ""}`);
+      process.exit(r.ok ? 0 : 2);
     }
     case "close": {
       const r = await closeLane(deps, await lane(key ?? die("close needs a lane key")), opt("note") ?? "closed by the lead");

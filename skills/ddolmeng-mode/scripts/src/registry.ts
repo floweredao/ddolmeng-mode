@@ -6,6 +6,7 @@ export const LANE_KEY = /^[a-z0-9][a-z0-9._-]{1,60}$/;
 export type LaneStatus = "working" | "done-claimed" | "verified-done" | "not-done" | "closed";
 export type Claim = { readonly at: string; readonly evidence: string; readonly emitted?: boolean };
 export type Objection = { readonly at: string; readonly reasons: readonly string[] };
+export type SentMsg = { readonly id: string; readonly at: number; readonly ok: boolean; readonly reason?: string; readonly acked?: boolean; readonly flagged?: boolean };
 export type HistoryEntry = { readonly at: string; readonly status: LaneStatus; readonly note: string };
 
 export type Lane = {
@@ -30,6 +31,7 @@ export type Lane = {
   readonly lastReplyAt?: number;
   readonly lastNudgeAt?: number;
   readonly lastAutoReplyAt?: number;
+  readonly lastMsg?: SentMsg;
   readonly receipt?: unknown;
 };
 

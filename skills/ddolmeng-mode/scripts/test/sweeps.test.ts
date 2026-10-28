@@ -9,7 +9,7 @@ import { guardTick } from "../src/host-guard.ts";
 import { adoptLane, LaunchError } from "../src/launch.ts";
 import type { Lane } from "../src/registry.ts";
 import { resolveSession } from "../src/session-id.ts";
-import { depsFor, fakeClock, newWorld, sent, withState, type World } from "./fakes.ts";
+import { agentPane, depsFor, fakeClock, newWorld, sent, withState, type World } from "./fakes.ts";
 
 const T0 = Date.parse("2026-01-01T12:00:00.000Z");
 const MIN = 60_000;
@@ -26,16 +26,37 @@ const working: Lane = { key: "quiet-lane", title: "quiet", thread: "chat:team/9"
 test("a lane silent past the nudge time is nudged once, then its last report is posted for it", async () => {
   const deps = (ms: number) => depsFor(world, fakeClock(ms), state.dir, { hooks: { threadReply: ["notify", "{thread}", "{text}"] } });
   await deps(T0).registry.write(working);
+  world.panes = [agentPane("w:p7")];
   world.screen = "noise\n[REPORT] quiet-lane | milestone | tests green on /home/test/repo, PR open\n❯ ";
   expect(await freshnessTick(deps(T0 + 10 * MIN), "/home/test")).toEqual([]);
   expect((await freshnessTick(deps(T0 + 16 * MIN), "/home/test")).map((a) => a.kind)).toEqual(["nudged"]);
   expect((await freshnessTick(deps(T0 + 17 * MIN), "/home/test")).map((a) => a.kind)).toEqual([]);
   const posted = await freshnessTick(deps(T0 + 21 * MIN), "/home/test");
-  expect(posted.map((a) => a.kind)).toEqual(["posted"]);
+  expect(posted.map((a) => a.kind)).toEqual(["unacked", "posted"]);
   const call = world.calls.find((c) => c[0] === "notify");
   expect(call?.[1]).toBe("chat:team/9");
   expect(call?.[2]).toContain("tests green on ~/repo, PR open");
   expect(sent(world)).toHaveLength(1);
+});
+
+test("a nudge the lane never ACKs is flagged once, an ACKed one is not, and nothing is resent", async () => {
+  const deps = (ms: number) => depsFor(world, fakeClock(ms), state.dir);
+  world.panes = [agentPane("w:p7")];
+  await deps(T0).registry.write(working);
+  expect((await freshnessTick(deps(T0 + 16 * MIN), "/home/test")).map((a) => a.kind)).toEqual(["nudged"]);
+  const id = (await deps(T0).registry.read("quiet-lane"))?.lastMsg?.id ?? "";
+  expect(id).toMatch(/^m\w+$/);
+  expect(await freshnessTick(deps(T0 + 17 * MIN), "/home/test")).toEqual([]);
+  expect((await freshnessTick(deps(T0 + 20 * MIN), "/home/test")).map((a) => `${a.kind} ${a.detail}`)).toEqual([`unacked ${id} no ACK after 4 min`]);
+  expect(await freshnessTick(deps(T0 + 25 * MIN), "/home/test")).toEqual([]);
+  expect(sent(world)).toHaveLength(1);
+
+  await deps(T0).registry.write({ ...working, key: "acked-lane", pane: "w:p8", lastMsg: { id: "mabc123", at: T0, ok: true } });
+  world.panes.push(agentPane("w:p8"));
+  world.screen = "ACK mabc123\n❯ ";
+  const acts = await freshnessTick(deps(T0 + 5 * MIN), "/home/test");
+  expect(acts.filter((a) => a.lane === "acked-lane")).toEqual([]);
+  expect((await deps(T0).registry.read("acked-lane"))?.lastMsg?.acked).toBe(true);
 });
 
 test("a stopped agent pane is reported once per hour and the lead pane is never reported", async () => {

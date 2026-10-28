@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 
 import { claimDone, closeLane, objectDone, watchTick } from "../src/done-flow.ts";
-import { sendVerified, UnsafeTextError } from "../src/panes.ts";
+import { ackSeen, sendVerified, UnsafeTextError } from "../src/panes.ts";
 import { type Lane, statusOf } from "../src/registry.ts";
-import { depsFor, fakeClock, newWorld, sent, withState, type World, WT } from "./fakes.ts";
+import { agentPane, depsFor, fakeClock, newWorld, sent, withState, type World, WT } from "./fakes.ts";
 
 const T0 = Date.parse("2026-01-01T12:00:00.000Z");
 const MIN = 60_000;
@@ -17,6 +17,7 @@ const closedVia = () => world.calls.filter((c) => c[0] === "herdr" && (c[1] === 
 beforeEach(async () => {
   state = withState();
   world = newWorld();
+  world.panes = [agentPane("w:p1")];
   await at(T0).registry.write(lane);
 });
 afterEach(() => state.done());
@@ -91,10 +92,45 @@ test("closing directly refuses while a signal is not live and leaves the pane al
   expect(closedVia()).toHaveLength(0);
 });
 
-test("text still sitting in the pane input gets another Enter until it is gone", async () => {
+test("text still sitting in the pane input gets one more Enter, never a stream of them", async () => {
   world.stuckReads = 1;
-  expect(await sendVerified(at(T0).run, at(T0).clock, "w:p1", "[LEAD] stuck text still here")).toBe(true);
+  const once = await sendVerified(at(T0).run, at(T0).clock, "w:p1", "[LEAD] stuck text still here");
+  expect(once.ok).toBe(true);
   expect(world.calls.filter((c) => c[2] === "send-keys")).toHaveLength(2);
+  world.calls = [];
+  world.stuckReads = 99;
+  const stuck = await sendVerified(at(T0).run, at(T0).clock, "w:p1", "[LEAD] stuck text still here");
+  expect(stuck).toMatchObject({ ok: false, reason: "text still on the input line" });
+  expect(world.calls.filter((c) => c[2] === "send-keys")).toHaveLength(2);
+});
+
+test("a shell, a stopped agent, an open approval prompt or a half-typed input line gets nothing", async () => {
+  const cases: [World["panes"], string, RegExp][] = [
+    [[{ pane_id: "w:p1", workspace_id: "w" }], "❯ ", /runs no agent/],
+    [[agentPane("w:p1", "unknown")], "❯ ", /agent is unknown/],
+    [[agentPane("w:p1", "blocked")], "Allow this command? (y/n)", /approval or question open/],
+    [[agentPane("w:p1", "idle")], "❯ half a sentence the owner is typing", /input line is not empty/],
+    [[], "❯ ", /not found/],
+  ];
+  for (const [panes, screen, why] of cases) {
+    world.calls = [];
+    world.panes = panes;
+    world.screen = screen;
+    const r = await sendVerified(at(T0).run, at(T0).clock, "w:p1", "[LEAD] hello");
+    expect(r.ok).toBe(false);
+    expect(r.reason).toMatch(why);
+    expect(sent(world)).toEqual([]);
+  }
+});
+
+test("each message carries its own id, and only the lane's ACK line counts as received", async () => {
+  const a = await sendVerified(at(T0).run, at(T0).clock, "w:p1", "[LEAD] one");
+  const b = await sendVerified(at(T0).run, at(T0).clock, "w:p1", "[LEAD] two");
+  expect(a.id).not.toBe(b.id);
+  expect(sent(world)).toEqual([`[LEAD] one [msg:${a.id}]`, `[LEAD] two [msg:${b.id}]`]);
+  expect(ackSeen(`> [LEAD] one [msg:${a.id}]`, a.id)).toBe(false);
+  expect(ackSeen(`ACK ${a.id}\nworking on it`, a.id)).toBe(true);
+  expect(ackSeen(`ACK ${a.id}`, b.id)).toBe(false);
 });
 
 test("text with a backtick never reaches a pane", async () => {

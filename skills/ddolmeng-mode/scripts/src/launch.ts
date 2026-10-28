@@ -32,6 +32,7 @@ export const footer = (lane: Lane, leadPane: string): string => [
   `- Key: ${lane.key}. Work thread: ${lane.thread}.`,
   `- Done = ${lane.done}. The lane closes only when every signal reads back live.`,
   `- Report to the lead at each milestone: [REPORT] ${lane.key} | <milestone|blocker|question|done> | <what, with links>, sent to pane ${leadPane || "(lead pane)"} as an argv array, never a shell string.`,
+  `- A [LEAD] line ending in [msg:ID] is from the lead: answer with a line reading ACK ID first, then act on it.`,
   `- When done: ddolmeng claim-done ${lane.key} --evidence "<merge SHA, closed issue, version>". See references/done-protocol.md.`,
   "",
 ].join("\n");

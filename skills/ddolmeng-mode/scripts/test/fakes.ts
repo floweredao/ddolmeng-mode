@@ -14,7 +14,7 @@ export type World = {
   dirty: string;
   stuckReads: number;
   screen: string;
-  panes: { pane_id: string; workspace_id: string; agent?: string; title?: string; cwd?: string }[];
+  panes: { pane_id: string; workspace_id: string; agent?: string; agent_status?: string; title?: string; cwd?: string }[];
   calls: string[][];
 };
 
@@ -27,7 +27,7 @@ export const fakeRunner = (w: World): Runner => async (argv) => {
   const ok = (out = ""): Ran => ({ code: 0, out, err: "" });
   const [cmd, a1, a2] = argv;
   if (cmd === "herdr" && a1 === "pane" && a2 === "read") {
-    if (w.stuckReads > 0) {
+    if (w.stuckReads > 0 && w.calls.some((c) => c[2] === "send-text")) {
       w.stuckReads--;
       return ok("❯ [LEAD] stuck text still here");
     }
@@ -59,5 +59,7 @@ export const depsFor = (w: World, clock: Clock, stateDir: string, patch: Partial
   const config: DdolmengConfig = { ...defaultConfig("/home/test"), stateDir, defaultCwd: "/repo", leadPane: "lead:p1", ...patch };
   return { run: fakeRunner(w), clock, registry: new Registry(stateDir), config, exists: () => true };
 };
+
+export const agentPane = (pane_id: string, agent_status = "working") => ({ pane_id, workspace_id: pane_id.split(":")[0] ?? "", agent: "pi", agent_status });
 
 export const sent = (w: World): string[] => w.calls.filter((c) => c[0] === "herdr" && c[2] === "send-text").map((c) => c[4] ?? "");

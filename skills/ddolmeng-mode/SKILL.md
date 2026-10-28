@@ -69,7 +69,7 @@ Real work runs in its own herdr tab, called a lane. The protocol, with the reaso
 - **Launch** with `ddolmeng launch`, which writes a footer into the brief (key, thread, `Done =` line, how to report) and opens the tab. A brief reads like a careful prompt: goal, location, evidence so far, ideal end state, what not to touch.
 - **Registry** is the source of truth: platform:thread → herdr pane → the agent's session id → status (`working`, `done-claimed`, `verified-done`, `not-done`, `closed`) with history. `ddolmeng sync` rebuilds it from live state and reports drift; it never deletes anything.
 - **Done** is a claim, not a fact. A lane claims with `ddolmeng claim-done <key> --evidence "..."`. You check the evidence against live state. If it holds, close; if not, `ddolmeng object-done <key> --reason "..."` within 5 minutes. An unanswered claim closes the lane automatically, unless its worktree has unpushed or uncommitted work or a `Done =` signal fails, which turns the claim into not-done with that reason. Full protocol for lanes: `references/done-protocol.md`; tell every lane this rule when you hand it work.
-- **Before messaging a session**, confirm its pane runs a live agent with an empty input line, send once, and verify the text left the input. Never send to a shell, a stopped agent or an approval prompt.
+- **Message a session** with `ddolmeng tell <key> --text T`: it sends only to a live agent with an empty input line (never a shell, a stopped agent, a startup screen or an approval or question prompt), once, with a unique id. The lane answers `ACK <id>`; no ACK is "not received", so read the pane instead of resending.
 - Watch for sessions that turn blocked or ask a question; answer them or bring them to the owner.
 
 ## Standing rules
