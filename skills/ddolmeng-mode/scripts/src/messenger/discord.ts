@@ -18,14 +18,43 @@ export class Discord {
     private readonly base = "https://discord.com/api/v10",
   ) {}
 
-  async call<T = unknown>(method: "GET" | "POST" | "PATCH", path: string, body?: Record<string, unknown>): Promise<T> {
+  async call<T = unknown>(method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: Record<string, unknown>): Promise<T> {
     const res = await withBackoff(this.http, this.clock, { method, url: `${this.base}${path}`, headers: { Authorization: `Bot ${this.botToken}`, "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) }, undefined, retryAfter);
     if (res.status >= 300) throw new MessengerError(`discord ${method} ${path}: ${res.status} ${res.body.slice(0, 160)}`, res.status);
     return (res.body ? JSON.parse(res.body) : {}) as T;
   }
 
-  async send(channelId: string, content: string): Promise<string> {
-    return (await this.call<{ id: string }>("POST", `/channels/${channelId}/messages`, { content: guardText(content), allowed_mentions: { parse: [] } })).id;
+  /** With replyTo the message shows as a reply (no ping), so Discord does not merge consecutive bot messages into one block. */
+  async send(channelId: string, content: string, replyTo?: string): Promise<string> {
+    return (await this.call<{ id: string }>("POST", `/channels/${channelId}/messages`, {
+      content: guardText(content),
+      allowed_mentions: { parse: [], replied_user: false },
+      ...(replyTo ? { message_reference: { message_id: replyTo, fail_if_not_exists: false } } : {}),
+    })).id;
+  }
+
+  async recent(channelId: string, limit = 50): Promise<DiscordMessage[]> {
+    return this.call<DiscordMessage[]>("GET", `/channels/${channelId}/messages?limit=${limit}`);
+  }
+
+  /** Id of the newest message by userId among the channel's last 50, if any. */
+  async latestFrom(channelId: string, userId: string): Promise<string | undefined> {
+    return (await this.recent(channelId)).find((m) => m.author?.id === userId)?.id;
+  }
+
+  async react(channelId: string, messageId: string, emoji = EYES): Promise<void> {
+    await this.call("PUT", `/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}/@me`);
+  }
+
+  async unreact(channelId: string, messageId: string, emoji = EYES): Promise<void> {
+    await this.call("DELETE", `/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}/@me`);
+  }
+
+  /** A public thread straight in a channel (no starter message), archived after 7 days idle; members are added so it shows in their list. */
+  async createThread(channelId: string, name: string, members: readonly string[] = []): Promise<string> {
+    const id = (await this.call<{ id: string }>("POST", `/channels/${channelId}/threads`, { name: guardText(name).slice(0, 100), type: 11, auto_archive_duration: 10080 })).id;
+    for (const user of members) await this.call("PUT", `/channels/${id}/thread-members/${user}`);
+    return id;
   }
 
   async edit(channelId: string, messageId: string, content: string): Promise<void> {
@@ -44,6 +73,20 @@ export class Discord {
     await this.call("PATCH", `/channels/${threadId}`, { ...(patch.name ? { name: guardText(patch.name).slice(0, 100) } : {}), ...(patch.archived !== undefined ? { archived: patch.archived } : {}) });
   }
 }
+
+export const EYES = "\u{1F440}";
+
+export type DiscordMessage = {
+  readonly id: string;
+  readonly channel_id?: string;
+  readonly content?: string;
+  readonly author?: { readonly id: string };
+  readonly attachments?: readonly { readonly url: string; readonly filename?: string; readonly content_type?: string }[];
+  readonly referenced_message?: { readonly id: string; readonly content?: string } | null;
+};
+
+/** "discord:123" or "123" -> "123". Thread refs in the registry carry the platform prefix. */
+export const discordId = (ref: string): string => ref.replace(/^discord:/, "");
 
 export type GatewaySocket = { send(data: string): void; close(): void; onMessage(cb: (data: string) => void): void };
 

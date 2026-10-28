@@ -9,11 +9,9 @@
   "defaultCwd": "~/code/my-project",
   "agentCommand": [
     "omo",
-    "--model",
-    "{model}",
     "{prompt}"
   ],
-  "defaultModel": "anthropic/claude-opus-5-5",
+  "defaultModel": "",
   "launchKeywords": "ulw set goal and work",
   "sessionsDir": "~/.omo/agent/sessions",
   "nudgeAfterMin": 15,
@@ -34,21 +32,18 @@
   },
   "hooks": {
     "threadReply": [
-      "my-messenger",
-      "reply",
-      "--thread",
+      "ddolmeng",
+      "send",
+      "discord",
+      "--to",
       "{thread}",
       "--text",
-      "{text}"
+      "{text}",
+      "--reply-latest"
     ],
     "threadDone": [
-      "my-messenger",
-      "set-status",
-      "--thread",
+      "/usr/bin/true",
       "{thread}",
-      "--status",
-      "done",
-      "--note",
       "{text}"
     ],
     "transcribe": [
@@ -56,5 +51,11 @@
       "--file",
       "{file}"
     ]
+  },
+  "discord": {
+    "ownerId": "757139428589437009",
+    "guildId": "1528042120970240050",
+    "dmChannelId": "1553607344527773706",
+    "catchupMs": 120000
   }
 }

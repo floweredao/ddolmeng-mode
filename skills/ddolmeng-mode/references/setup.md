@@ -12,6 +12,8 @@ herdr integration install pi        # or the integration for the agent you run i
 herdr --skill                       # load its skill unless it is already in your context
 ```
 
+On macOS, run the herdr server as a LaunchAgent so it starts at login and is restarted after a crash. `install.sh` sets it up when no server is running yet; to move a running setup over, follow `references/herdr-launchagent.md` (a server restart ends every pane process).
+
 ## 2. Messenger
 
 Install agent-messenger (github.com/agent-messenger/agent-messenger) and read which platforms it supports. Ask the owner which one to use and wait for the answer.
@@ -20,6 +22,15 @@ agent-messenger wraps part of each platform. Read the platform's current bot API
 
 - Telegram: stream a reply as it grows and show "Thinking…" with message drafts, send rich messages for tables and headings, and use topics in the private chat (turn on threaded mode in BotFather's mini app; there is no API for that switch).
 - Discord: edit your own messages to grow them, and use threads.
+
+### Discord (the default)
+
+- In the Developer Portal, under **Bot**, turn on the **Message Content** intent. Without it the gateway closes with 4014 and `ddolmeng inbound discord` prints an `INBOUND_ERROR` saying so.
+- The bot token is read from `DDOLMENG_DISCORD_TOKEN`, else from agent-messenger's login file (`~/.config/agent-messenger/discordbot-credentials.json`, the current bot's `token`). It is never written to the config or the repo.
+- Fill the `discord` block of the config: `ownerId` (the owner's user id), `guildId` (the server), `dmChannelId` (the owner's DM channel with the bot), `catchupMs` (default 120000).
+- Replies: `ddolmeng send discord --to <thread> --text T --reply-latest` posts as a reply to the owner's newest message there, without a ping, so consecutive messages do not merge into one block. A literal `\n` in the text becomes a newline.
+- New work, new thread: `ddolmeng thread discord --channel <id> --name N` creates a public thread straight in the channel, adds the owner, and prints its id for `ddolmeng launch --thread discord:<id>`.
+- `install.sh` writes `~/.ddolmeng/thread-send.sh <thread> <text>` and `~/.ddolmeng/thread-create.sh <channel> <name>` as thin wrappers over these two commands, for lanes and hooks.
 
 ### If the owner picks Slack: user token or bot token
 
@@ -55,21 +66,43 @@ cd skills/ddolmeng-mode/scripts && bun install && bun link    # puts `ddolmeng` 
 mkdir -p ~/.ddolmeng && cp ../references/config.example.json ~/.ddolmeng/config.json
 ```
 
-Then edit `~/.ddolmeng/config.json`: at least `leadPane` (your own herdr pane, from `herdr pane current`), `laneWorkspace`, `defaultCwd`, and the two hooks if you want lane threads updated automatically. `references/scripts.md` explains every field.
+Then edit `~/.ddolmeng/config.json`: at least `leadPane` (your own herdr pane, from `herdr pane current`), `laneWorkspace`, `defaultCwd`, the `discord` block, and the two hooks if you want lane threads updated automatically. `references/scripts.md` explains every field.
+
+Lanes start with `omo {prompt}` and no model, so omo uses its own default and fallback chain. `ddolmeng launch --model M` still works: it adds `--model M` before the prompt.
+
+### KakaoTalk (standard part)
+
+The KakaoTalk watcher and sender are part of the default setup. Details: `references/kakao.md`.
+
+1. lazykatok from the fork `github.com/floweredao/lazykatok` (main), built with `cargo build --release`, run through the `~/.local/bin/lazykatok` wrapper. `install.sh` does this when `cargo` is present.
+2. KakaoTalk desktop logged in, and Accessibility for the terminal app herdr runs in.
+3. The classifier key in the Keychain (service and account names in `references/kakao.md`), with the first access allowed once.
+4. `lazykatok sync --source macos`, then one `ddolmeng kakao-send` to your own chat (나와의 채팅) and check it in `lazykatok transcript`.
+5. Arm the monitor in the table below.
 
 ## 5. Monitors
 
-Arm these as persistent monitors in your own session:
+Arm these as persistent monitors in your own session. **Wake budget:** a monitor wakes the lead at most 12 times an hour by default, so messages arriving in between are batched into one wake every 5 minutes (measured 114-250 s reply delays). Register the inbound monitors with `wakes_per_hour: 360` (about one wake every 10 s). It is a per-monitor setting; the global setting stays as it is, and the other monitors are fine on the default.
 
-| Monitor | Command | Filter |
-|---|---|---|
-| inbound messages | your messenger's watch command | new owner messages |
-| done flow | `ddolmeng watch` | `^LANE_` |
-| dead panes | `ddolmeng dead-panes --loop 3` | `^DEAD_PANE` |
-| host guard | `ddolmeng guard --loop 1` | `^HOST_GUARD` |
-| freshness | `ddolmeng freshness --loop 5` | `^(NUDGED\|POSTED\|NO-REPORT)` |
-| Slack inbound (Slack only) | `ddolmeng inbound slack --loop 1` | `^INBOUND` |
-| presence (optional) | `ddolmeng presence slack` or `ddolmeng presence discord` | `^PRESENCE_READY` |
+| Monitor | Command | Filter | `wakes_per_hour` |
+|---|---|---|---|
+| Discord inbound | `ddolmeng inbound discord` | `^(INBOUND\|PRESENCE_)` | 360 |
+| KakaoTalk inbound | `set -o pipefail; lazykatok watch --source macos --format jsonl \| ddolmeng kakao-filter` | `^KAKAO_WAKE ` | 360 |
+| done flow | `ddolmeng watch` | `^LANE_` | default |
+| dead panes | `ddolmeng dead-panes --loop 3` | `^DEAD_PANE` | default |
+| host guard | `ddolmeng guard --loop 1` | `^HOST_GUARD` | default |
+| freshness | `ddolmeng freshness --loop 5` | `^(NUDGED\|POSTED\|NO-REPORT)` | default |
+| Apple apps (macOS, optional) | `ddolmeng apple-watch` | `^APPLE_EVENT` | default |
+| Slack inbound (Slack only) | `ddolmeng inbound slack --loop 1` | `^INBOUND` | 360 |
+| presence (Slack only) | `ddolmeng presence slack` | `^PRESENCE_READY` | default |
+
+Discord inbound also holds the bot's online presence, so do not run `ddolmeng presence discord` next to it: two sessions on one bot token can knock each other off.
+
+An `INBOUND` line reads `INBOUND channel=<name>(<id>) msg=<id> "<text>" reply_to=<id> "<first 120 chars>" via=gateway|catchup-ready|catchup-periodic sent=<message time> at=<print time>`. `sent` against `at` shows where a delay came from. The eyes reaction is added when the line is printed; remove it once your answer is out: `ddolmeng react discord --channel <id> --msg <id> --remove`. To test without reactions or touching the real seen file: `DDOLMENG_SEEN_FILE=/tmp/seen.json ddolmeng inbound discord --dry`.
+
+### Scheduled posts
+
+A launchd job that prepares a post (a morning briefing, a digest) starts early to have time to gather. If it finishes early, it must still post at its slot time: end the job with `ddolmeng wait-until <slot ISO time>` before posting, and give manual reruns a `--no-wait` flag that skips it. A slot already past does not wait.
 
 ## 6. First look around
 
