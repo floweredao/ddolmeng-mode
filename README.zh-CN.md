@@ -13,7 +13,7 @@ Ddolmeng 模式把一个编程智能体会话变成常驻的消息智能体。�
 ## 安装
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/floweredao/ddolmeng-mode/main/install.sh | bash
+gh repo clone floweredao/ddolmeng-mode ~/.ddolmeng/src && bash ~/.ddolmeng/src/install.sh   # private repo: gh auth login first
 ```
 
 它会把仓库克隆到 `~/.ddolmeng/src`,把技能链接到 `~/.agents/skills/ddolmeng-mode`,用 `bun link` 把 `ddolmeng` 放进 PATH,并把示例配置复制到 `~/.ddolmeng/config.json`。如果你的智能体从别的目录加载技能，请设置 `SKILLS_DIR`。

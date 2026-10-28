@@ -117,7 +117,7 @@ The KakaoTalk watcher's filter (stdin: `lazykatok watch --format jsonl`, stdout:
 Every 60 seconds, prints `APPLE_EVENT reminder_due|reminder_overdue|event_soon|note_new|note_changed | <title> | <detail>` once per item and state (`<stateDir>/apple-watch.json`). Reminders and Calendar go through `osascript` (macOS asks for automation permission once; error -1743 means it was denied), Notes through a read-only read of `NoteStore.sqlite`. The first run only records a notes baseline.
 
 ### `ddolmeng wait-until <ISO time>`
-Returns at that time, sleeping in 20-second steps so a Mac waking from sleep is still on time. For scheduled posts that prepare early (`setup.md`, Scheduled posts).
+Returns at that time, sleeping in 20-second steps so a Mac waking from sleep is still on time. For scheduled posts that prepare early (`setup.md`, section 5).
 
 ### `ddolmeng presence <slack|discord>`
 Keeps the account shown as online until stopped.
