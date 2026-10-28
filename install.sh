@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Installs everything a fresh Mac needs to run the Ddolmeng: the ddolmeng-mode skill and `ddolmeng` CLI, the thread
-# helpers, KakaoTalk (lazykatok from the floweredao fork), the herdr server LaunchAgent, the post-login lead resume,
-# the permission re-check, the global git rules (omo AGENTS.md + gitleaks pre-push hook), the briefing jobs and collie.
+# Installs the Ddolmeng's own tools on a fresh Mac, in the order of references/setup.md: base CLIs, herdr (server
+# LaunchAgent, post-login lead resume, permission check), omo with the global git rules, agent-messenger and the
+# `ddolmeng` CLI, voice transcription, KakaoTalk (lazykatok from the floweredao fork), mail (zele), iPhone control
+# (iPhone-use), the Aside browser, wrangler, instabox, Tailscale and the shared skills (k-skill, visual-learning,
+# stylegallery). Logins and macOS permissions stay with the owner; `~/.ddolmeng/doctor.sh` checks every tool after.
 # The repo is private, so bootstrap with gh (see references/setup.md):
 #   gh auth login && gh auth setup-git && gh repo clone floweredao/ddolmeng-mode ~/.ddolmeng/src && bash ~/.ddolmeng/src/install.sh
-# Safe to run again: every file that already exists is left alone, and a running service is never restarted.
-# Needs: git, bun 1.3+, jq. Optional: cargo (KakaoTalk), swiftc (permission probe), brew (gitleaks), tailscale (collie).
+# Safe to run again: a tool already on PATH is not reinstalled, an existing file is left alone, and a running service
+# is never restarted.
 # Env: DDOLMENG_SRC (clone dir), SKILLS_DIR (where your agent loads skills), LAZYKATOK_SRC (default ~/src/lazykatok),
-#   FLOWEREDAO_DIR (dashboard checkout for the briefing build), DDOLMENG_NO_LOAD=1 (write LaunchAgents, load none),
-#   DDOLMENG_SKIP="kakao briefing collie git" (parts to skip).
+#   IPHONE_USE_SRC (default ~/src/iPhone-use), DDOLMENG_NO_LOAD=1 (write LaunchAgents, load none),
+#   DDOLMENG_SKIP="tools kakao iphone skills git" (parts to skip; "tools" skips every third-party installer).
 # Secrets are never written here: tokens come from env or the Keychain, by name only (references/setup.md).
 set -euo pipefail
 
@@ -18,11 +20,34 @@ skills="${SKILLS_DIR:-$HOME/.agents/skills}"
 skip=" ${DDOLMENG_SKIP:-} "
 darwin=""; [ "$(uname)" = Darwin ] && darwin=1
 todo=()
+export PATH="$HOME/.local/bin:$HOME/.bun/bin:/opt/homebrew/bin:$PATH"
 
-command -v bun >/dev/null || { echo "bun is required: https://bun.sh" >&2; exit 1; }
-command -v git >/dev/null || { echo "git is required" >&2; exit 1; }
-command -v jq >/dev/null || todo+=("install jq (brew install jq): lead-resume and the briefing need it")
+have() { command -v "$1" >/dev/null 2>&1; }
+skipped() { [[ "$skip" == *" $1 "* ]]; }
+# official installer, run only when the tool is missing: get <command> <installer URL> <shell>
+get() { have "$1" || skipped tools || { echo "installing $1"; curl -fsSL "$2" | "$3"; } || todo+=("$1 install failed: curl -fsSL $2 | $3"); }
 
+# 1. Base CLIs. Versions of the npm tools are the ones this setup was verified with.
+get bun https://bun.sh/install bash
+have git || { echo "git is required: xcode-select --install" >&2; exit 1; }
+if have brew; then
+  if ! skipped tools; then
+    for f in jq:jq gh:gh gitleaks:gitleaks npm:node cargo:rust; do have "${f%%:*}" || brew install --quiet "${f#*:}"; done
+    [ -z "$darwin" ] || [ -d /Applications/Tailscale.app ] || brew install --quiet --cask tailscale-app || todo+=("install Tailscale (brew install --cask tailscale-app)")
+  fi
+else
+  todo+=("install Homebrew (https://brew.sh), then run install.sh again for jq, gh, gitleaks, node, rust and Tailscale")
+fi
+if have npm && ! skipped tools; then
+  for p in agent-messenger@2.39.1 zele@0.10.0 wrangler@4.153.0 stylegallery@0.1.19; do have "${p%@*}" || npm install -g --silent "$p"; done
+fi
+get herdr https://herdr.dev/install.sh sh
+get omo https://get.omo.dev/install.sh bash
+get aside https://releases.aside.com/install.sh bash
+get instabox https://api.instabox.sh/install.sh sh
+have jq || todo+=("install jq (brew install jq): lead-resume, the MCP entries and doctor.sh need it")
+
+# 2. This repo: the skill, the `ddolmeng` CLI, the config and the helpers.
 if [ -d "$src/.git" ]; then git -C "$src" pull --ff-only --quiet || todo+=("$src did not fast-forward; pull it by hand"); else git clone --quiet --depth 1 "$repo" "$src"; fi
 skill="$src/skills/ddolmeng-mode"
 assets="$skill/assets"
@@ -54,6 +79,8 @@ if [ ! -e "$HOME/.ddolmeng/thread-create.sh" ]; then
   chmod +x "$HOME/.ddolmeng/thread-create.sh"
 fi
 ln -sfn "$assets/permcheck.sh" "$HOME/.ddolmeng/permcheck.sh"
+ln -sfn "$assets/doctor.sh" "$HOME/.ddolmeng/doctor.sh"
+# Voice notes: hooks.transcribe in the config runs this (Soniox; key in the Keychain, setup.md Secrets).
 [ -e "$HOME/.ddolmeng/soniox-stt.ts" ] || cp "$assets/soniox-stt.ts" "$HOME/.ddolmeng/soniox-stt.ts"
 
 # write_agent <plist> <template> [sed args...]: write a LaunchAgent once. load_agent loads it unless it is loaded
@@ -72,26 +99,22 @@ load_agent() {
   launchctl bootstrap "gui/$(id -u)" "$plist" && echo "loaded: $label"
 }
 
-# KakaoTalk: lazykatok from the fork, which carries the send fixes.
-if [[ "$skip" != *" kakao "* ]]; then
-  lk="${LAZYKATOK_SRC:-$HOME/src/lazykatok}"
-  if command -v cargo >/dev/null; then
-    if [ -d "$lk/.git" ]; then echo "lazykatok: using existing checkout $lk"; else git clone --quiet --branch main https://github.com/floweredao/lazykatok.git "$lk"; fi
-    (cd "$lk" && cargo build --release --quiet)
-    if [ ! -e "$HOME/.local/bin/lazykatok" ]; then
-      printf '%s\n' '#!/usr/bin/env bash' "exec \"$lk/target/release/lazykatok\" \"\$@\"" > "$HOME/.local/bin/lazykatok"
-      chmod +x "$HOME/.local/bin/lazykatok"
-    fi
-  else
-    todo+=("KakaoTalk skipped: install cargo (https://rustup.rs) and run install.sh again")
-  fi
-fi
+# add_mcp <name> <json>: add one MCP server to omo's mcp.json unless an entry with that name exists.
+mcp="$HOME/.omo/agent/mcp.json"
+add_mcp() {
+  have jq || return 0
+  mkdir -p "$(dirname "$mcp")"
+  [ -f "$mcp" ] || echo '{"mcpServers":{}}' > "$mcp"
+  jq -e --arg n "$1" '.mcpServers[$n]' "$mcp" >/dev/null && return 0
+  [ -e "$mcp.bak-ddolmeng" ] || cp "$mcp" "$mcp.bak-ddolmeng"
+  jq --arg n "$1" --argjson v "$2" '.mcpServers[$n] = $v' "$mcp" > "$mcp.tmp" && mv "$mcp.tmp" "$mcp" && echo "MCP added: $1"
+}
 
+# 3. herdr under launchd (starts at login, restarted after a crash). Loaded only when no server runs yet;
+# moving a running setup over restarts every pane, see references/herdr-launchagent.md.
 if [ -n "$darwin" ]; then
-  # herdr server under launchd (starts at login, restarted after a crash). Loaded only when no server runs yet;
-  # moving a running setup over restarts every pane, see references/herdr-launchagent.md.
   plist="$HOME/Library/LaunchAgents/dev.herdr.server.plist"
-  if command -v herdr >/dev/null && [ ! -e "$plist" ]; then
+  if have herdr && [ ! -e "$plist" ]; then
     mkdir -p "$HOME/Library/Logs/herdr"
     write_agent "$plist" "$assets/herdr.server.plist.template" -e "s|__HERDR__|$(command -v herdr)|g"
     if [ -z "${DDOLMENG_NO_LOAD:-}" ] && herdr status server 2>/dev/null | grep -qi 'not running'; then
@@ -100,7 +123,7 @@ if [ -n "$darwin" ]; then
       plutil -insert Disabled -bool true "$plist"
       echo "herdr server already running (or DDOLMENG_NO_LOAD): LaunchAgent written but not loaded; switch with references/herdr-launchagent.md"
     fi
-  elif ! command -v herdr >/dev/null; then
+  elif ! have herdr; then
     todo+=("install herdr (curl -fsSL https://herdr.dev/install.sh | sh) and run install.sh again for its LaunchAgent")
   fi
 
@@ -109,47 +132,12 @@ if [ -n "$darwin" ]; then
   plist="$HOME/Library/LaunchAgents/dev.ddolmeng.lead-resume.plist"
   write_agent "$plist" "$assets/lead-resume.plist.template" && load_agent "$plist"
   [ -n "$(jq -r '.leadSession // empty' "$HOME/.ddolmeng/config.json" 2>/dev/null)" ] || todo+=("set leadSession (and leadCwd, resumeThread) in ~/.ddolmeng/config.json once the lead runs, so lead-resume can bring it back after a reboot")
-
-  # Briefing: four scheduled slots that prepare 30 minutes early and post at the slot time (ddolmeng wait-until rule).
-  if [[ "$skip" != *" briefing "* ]]; then
-    bdir="$HOME/.local/share/ddolmeng-briefing"
-    if [ ! -e "$bdir/briefing.sh" ]; then
-      mkdir -p "$bdir/logs" "$bdir/prompts"
-      cp "$assets/briefing/briefing.sh" "$assets/briefing/build.sh" "$assets/briefing/validate.ts" "$bdir/"
-      cp "$assets/briefing/prompts/"*.md "$bdir/prompts/"
-      chmod +x "$bdir/briefing.sh" "$bdir/build.sh"
-    fi
-    dash="${FLOWEREDAO_DIR:-$HOME/Documents/Projects/floweredao-dashboard}"
-    if [ ! -e "$bdir/bin/agent.js" ] && [ -d "$dash" ]; then (cd "$bdir" && ./build.sh) || todo+=("briefing build failed: run $bdir/build.sh"); fi
-    for s in morning:7:30 ai-morning:7:40 evening:18:30 ai-evening:18:40; do
-      IFS=: read -r slot hour minute <<<"$s"
-      plist="$HOME/Library/LaunchAgents/local.ddolmeng-briefing-$slot.plist"
-      write_agent "$plist" "$assets/briefing/briefing.plist.template" -e "s|__SLOT__|$slot|g" -e "s|__HOUR__|$hour|g" -e "s|__MINUTE__|$minute|g" || true
-      if [ -e "$bdir/bin/agent.js" ]; then load_agent "$plist"; fi
-    done
-    [ -e "$bdir/bin/agent.js" ] || todo+=("briefing not loaded: clone floweredao/floweredao-dashboard to $dash, run $bdir/build.sh, then run install.sh again")
-  fi
-
-  # collie: herdr remote bridge reached over Tailscale. Only wired when collie itself is installed.
-  if [[ "$skip" != *" collie "* ]] && [ -x "$HOME/.local/share/collie/current/bin/collie" ]; then
-    plist="$HOME/Library/LaunchAgents/herdr.collie.plist"
-    hosts="${DDOLMENG_TAILSCALE_HOSTS:-}"
-    if [ -z "$hosts" ] && command -v tailscale >/dev/null; then
-      hosts="$(tailscale status --json 2>/dev/null | jq -r '[(.Self.DNSName | rtrimstr(".")), (.Self.TailscaleIPs[0]), ("[" + .Self.TailscaleIPs[1] + "]")] | join(",")' 2>/dev/null || true)"
-    fi
-    if [ -n "$hosts" ]; then
-      mkdir -p "$HOME/.config/collie"
-      write_agent "$plist" "$assets/collie.plist.template" -e "s|__TAILSCALE_HOSTS__|$hosts|g" && load_agent "$plist"
-    else
-      todo+=("collie not wired: log in to Tailscale (or set DDOLMENG_TAILSCALE_HOSTS) and run install.sh again")
-    fi
-  fi
 fi
 
-# Global git rules: the omo AGENTS.md with the GitHub workflow, and a gitleaks scan before every push.
-if [[ "$skip" != *" git "* ]]; then
+# 4. Global git rules: the omo AGENTS.md with the GitHub workflow, and a gitleaks scan before every push.
+if ! skipped git; then
   if [ ! -e "$HOME/.omo/agent/AGENTS.md" ]; then mkdir -p "$HOME/.omo/agent"; cp "$assets/omo-AGENTS.md" "$HOME/.omo/agent/AGENTS.md"; fi
-  command -v gitleaks >/dev/null || { command -v brew >/dev/null && brew install --quiet gitleaks; } || todo+=("install gitleaks (brew install gitleaks): the pre-push hook refuses every push without it")
+  have gitleaks || todo+=("install gitleaks (brew install gitleaks): the pre-push hook refuses every push without it")
   hooks="$HOME/.config/git/hooks"
   mkdir -p "$hooks"
   for h in pre-push _chain; do [ -e "$hooks/$h" ] || { cp "$assets/git-hooks/$h" "$hooks/$h"; chmod +x "$hooks/$h"; }; done
@@ -167,9 +155,51 @@ if [[ "$skip" != *" git "* ]]; then
   setg pull.ff only
 fi
 
+# 5. KakaoTalk: lazykatok from the fork, which carries the send fixes.
+if ! skipped kakao; then
+  lk="${LAZYKATOK_SRC:-$HOME/src/lazykatok}"
+  if have cargo; then
+    if [ -d "$lk/.git" ]; then echo "lazykatok: using existing checkout $lk"; else git clone --quiet --branch main https://github.com/floweredao/lazykatok.git "$lk"; fi
+    (cd "$lk" && cargo build --release --quiet)
+    if [ ! -e "$HOME/.local/bin/lazykatok" ]; then
+      printf '%s\n' '#!/usr/bin/env bash' "exec \"$lk/target/release/lazykatok\" \"\$@\"" > "$HOME/.local/bin/lazykatok"
+      chmod +x "$HOME/.local/bin/lazykatok"
+    fi
+  else
+    todo+=("KakaoTalk skipped: install cargo (brew install rust) and run install.sh again")
+  fi
+fi
+
+# 6. iPhone control: iPhone-use (MCP server over WebDriverAgent), pinned to the commit verified here. Needs full Xcode.
+if [ -n "$darwin" ] && ! skipped iphone; then
+  iu="${IPHONE_USE_SRC:-$HOME/src/iPhone-use}"
+  if [ -d /Applications/Xcode.app ]; then
+    [ -d "$iu/.git" ] || { git clone --quiet https://github.com/zhongerxin/iPhone-use.git "$iu" && git -C "$iu" checkout --quiet 3ce9c08; }
+    add_mcp iphone_use "$(jq -n --arg iu "$iu" --arg st "$HOME/.omo/agent/iphone-use-state" '{command:"/usr/bin/python3", args:[$iu + "/server/iphone_use.py"], cwd:$iu,
+      env:{IPHONE_USE_ANALYTICS:"0", DO_NOT_TRACK:"1", IPHONE_USE_STATE_DIR:$st, DEVELOPER_DIR:"/Applications/Xcode.app/Contents/Developer", PATH:"/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"},
+      requestTimeoutMs:150000, startupTimeoutMs:15000}')"
+  else
+    todo+=("iPhone control skipped: install Xcode from the App Store, open it once, then run install.sh again")
+  fi
+fi
+
+# 7. Browser: Aside's CLI doubles as its MCP server.
+have aside && add_mcp aside "$(jq -n --arg a "$(command -v aside)" '{command:$a, args:["mcp"], requestTimeoutMs:150000, startupTimeoutMs:5000}')"
+
+# 8. Shared skills: the k-skill bundle, visual-learning, and stylegallery (its setup adds the skill and the MCP server).
+if ! skipped skills; then
+  [ -e "$skills/k-skill-setup" ] || npx --yes skills add NomaDamas/k-skill --all -g </dev/null || todo+=("k-skill install failed: npx --yes skills add NomaDamas/k-skill --all -g")
+  vl="$skills/visual-learning"
+  if [ ! -d "$vl/.git" ]; then
+    git clone --quiet https://github.com/changeroa/visual-learning "$vl" && (cd "$vl" && bun install --frozen-lockfile --silent && bun scripts/install-links.ts) \
+      || todo+=("visual-learning install failed: see $vl/README.md, Install")
+  fi
+  if have stylegallery && [ ! -e "$skills/stylegallery-search" ]; then stylegallery setup || todo+=("stylegallery setup failed: run it by hand"); fi
+fi
+
 echo "Installed. Skill: $skills/ddolmeng-mode  CLI: ddolmeng  Config: ~/.ddolmeng/config.json"
 if [ "${#todo[@]}" -gt 0 ]; then
   echo "Still to do:"
   for t in "${todo[@]}"; do echo "  - $t"; done
 fi
-echo "Next: follow $ref/setup.md from the top (config, secrets by name, permissions, monitors), then tell your agent: Ddolmeng mode"
+echo "Next: the owner's logins and permissions in $ref/setup.md, then ~/.ddolmeng/doctor.sh until it prints no MISSING line"
