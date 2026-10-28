@@ -24,6 +24,7 @@ Needs: bun 1.3+, herdr, git, and the GitHub CLI (`gh`) for `merged`/`closed` sig
 | `laneWorkspace` | current workspace | `launch` |
 | `workspaces` | all | `sync`, `dead-panes` |
 | `ignorePanes`, `leadPane` | none | panes the sweeps skip; `leadPane` is also where lanes report |
+| `leadSession`, `leadCwd`, `resumeThread` | none, home, none | `~/.ddolmeng/lead-resume.sh` after login: the lead's omo session id, where it starts, and the thread for its status lines (empty = none) |
 | `defaultCwd` | home | where lanes start, and the repo whose worktrees they own |
 | `agentCommand`, `defaultModel`, `launchKeywords` | `omo {prompt}`, no model | `launch`; `--model M` fills `{model}`, or is added as `--model M` before the prompt when the template has none |
 | `sessionsDir` | `~/.omo/agent/sessions` | session-id lookup |

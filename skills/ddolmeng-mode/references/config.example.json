@@ -6,9 +6,9 @@
   ],
   "ignorePanes": [],
   "leadPane": "<your herdr pane id, from: herdr pane current>",
-  "leadSession": "<the lead's omo session id, for lead-resume after a reboot>",
+  "leadSession": "",
   "leadCwd": "~/Documents/ddolmeng",
-  "resumeThread": "discord:<thread id for lead-resume status lines, or empty>",
+  "resumeThread": "",
   "defaultCwd": "~/code/my-project",
   "agentCommand": [
     "omo",
