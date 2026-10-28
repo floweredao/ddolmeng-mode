@@ -38,7 +38,8 @@ fi
 (cd "$skill/scripts" && bun install --silent && bun link --silent)
 
 mkdir -p "$HOME/.ddolmeng/state" "$HOME/.local/bin"
-[ -f "$HOME/.ddolmeng/config.json" ] || cp "$ref/config.example.json" "$HOME/.ddolmeng/config.json"
+# hooks are argv with no shell, so ~ is spelled out here.
+[ -f "$HOME/.ddolmeng/config.json" ] || sed "s|\"~/.ddolmeng/|\"$HOME/.ddolmeng/|g" "$ref/config.example.json" > "$HOME/.ddolmeng/config.json"
 [ -f "$HOME/.ddolmeng/kakao-filter.config.json" ] || cp "$ref/kakao-filter.config.json" "$HOME/.ddolmeng/kakao-filter.config.json"
 
 # Thread helpers used by lanes and hooks. Existing files are left alone.
@@ -53,6 +54,7 @@ if [ ! -e "$HOME/.ddolmeng/thread-create.sh" ]; then
   chmod +x "$HOME/.ddolmeng/thread-create.sh"
 fi
 ln -sfn "$assets/permcheck.sh" "$HOME/.ddolmeng/permcheck.sh"
+[ -e "$HOME/.ddolmeng/soniox-stt.ts" ] || cp "$assets/soniox-stt.ts" "$HOME/.ddolmeng/soniox-stt.ts"
 
 # write_agent <plist> <template> [sed args...]: write a LaunchAgent once. load_agent loads it unless it is loaded
 # already or DDOLMENG_NO_LOAD is set.

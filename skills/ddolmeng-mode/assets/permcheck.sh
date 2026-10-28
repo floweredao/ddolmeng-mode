@@ -31,7 +31,8 @@ fi
 
 if sqlite3 -readonly "$HOME/Library/Messages/chat.db" 'select count(*) from message' >/dev/null 2>&1; then line ok "Full Disk Access (Messages chat.db)"; else line no "Full Disk Access (Messages chat.db)"; fi
 
-# Automation: an app that never answers within the timeout is waiting on a consent prompt.
+# Automation: -1743 is a denial; no answer within the timeout (-1712 or killed) is a consent prompt still open.
+# Any other reply (even -1708, "does not understand", from apps that are not scriptable) means the event got through.
 for app in Reminders Calendar Notes Contacts "System Events" Finder Messages KakaoTalk Ghostty Aside Terminal; do
   case "$app" in
     Reminders) q='count lists' ;;
@@ -42,12 +43,18 @@ for app in Reminders Calendar Notes Contacts "System Events" Finder Messages Kak
   esac
   case "$app" in "System Events"|Finder|Reminders|Calendar|Notes) always=1 ;; *) always=0 ;; esac
   if [ "$mode" = probe ] && [ "$always" = 0 ] && ! pgrep -xq "$app"; then echo "skip    Automation: $app (not running)"; continue; fi
-  osascript -e "with timeout of 10 seconds" -e "tell application \"$app\" to $q" -e "end timeout" >/dev/null 2>&1 &
+  err="$(mktemp)"
+  osascript -e "with timeout of 10 seconds" -e "tell application \"$app\" to $q" -e "end timeout" >/dev/null 2>"$err" &
   pid=$!
   ( sleep 12; kill "$pid" 2>/dev/null ) &
   watcher=$!
-  if wait "$pid"; then line ok "Automation: $app"; else line no "Automation: $app (denied or prompt open)"; fi
-  kill "$watcher" 2>/dev/null
+  wait "$pid"; rc=$?
+  { kill "$watcher"; wait "$watcher"; } 2>/dev/null
+  if [ "$rc" = 0 ]; then line ok "Automation: $app"
+  elif grep -q -- '-1743' "$err"; then line no "Automation: $app (denied)"
+  elif [ "$rc" -gt 128 ] || grep -q -- '-1712' "$err"; then line no "Automation: $app (consent prompt open)"
+  else line ok "Automation: $app (answered: $(grep -o -- '-[0-9]\{4\}' "$err" | head -1))"; fi
+  rm -f "$err"
 done
 
 echo "Developer Tools: check by eye in System Settings > Privacy & Security > Developer Tools (no API reads it)"
