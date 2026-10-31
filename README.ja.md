@@ -20,6 +20,17 @@ gh repo clone floweredao/ddolmeng-mode ~/.ddolmeng/src && bash ~/.ddolmeng/src/i
 
 あとは herdr の中でエージェントを開いて「Ddolmeng mode」と言うだけです。
 
+## クイックスタート
+
+1. 上のインストールを実行します。設定の例が `~/.ddolmeng/config.json` にコピーされ、以下の手順はすべてそのファイルを編集します。
+2. Ddolmeng を置く herdr pane でエージェントを起動し、その pane で `herdr pane current` が出す値を `leadPane` に書きます。レーンの報告はその pane に届きます。
+3. ボットのトークンは環境変数で渡します。`DDOLMENG_DISCORD_TOKEN`、`DDOLMENG_TELEGRAM_TOKEN`、`DDOLMENG_SLACK_TOKEN` のいずれかです。Discord なら `discord` ブロック(`ownerId`、`guildId`、`dmChannelId`。既定はすべて空)も埋め、ボットの Message Content インテントを有効にします。
+4. `defaultCwd` にレーンが作業するリポジトリを、`hooks.threadReply` にメッセンジャー CLI を argv のリストで書きます。これでレーンが自分で進捗を投稿できます。
+5. エージェントに「Ddolmeng mode」と言います。自分を何と呼ぶか尋ね、ボットで挨拶し、モニターを張ります。
+6. ボットに小さな用事を頼んでみてください。`ddolmeng can-launch` は新しいレーンを開ける余裕があるか、`ddolmeng sync` は今追いかけているレーンを教えます。
+
+ツールごとに、手順ごとの確認コマンドまで書いた長い版は [`references/setup.md`](skills/ddolmeng-mode/references/setup.md) にあります。
+
 ## 必要なもの
 
 - [bun](https://bun.sh) 1.3 以上と git
@@ -58,6 +69,10 @@ Ddolmeng はあなたの話し方に合わせます。短く、くだけた調�
 | `hooks.threadReply`, `hooks.threadDone` | メッセンジャー CLI を `{thread}` と `{text}` を含む argv のリストで。レーンの進捗投稿と完了表示に使います。 |
 
 残り(時間、しきい値、heavy スロット数)は既定値で十分です。全項目の表は [`references/scripts.md`](skills/ddolmeng-mode/references/scripts.md) にあります。環境変数 `DDOLMENG_CONFIG`、`DDOLMENG_STATE_DIR`、`DDOLMENG_LEAD_PANE` はファイルより優先されます。
+
+秘密の値と、マシンごとに違う値は設定ファイルに書きません。環境変数で、macOS なら Keychain の項目名で渡します。`DDOLMENG_DISCORD_TOKEN`、`DDOLMENG_TELEGRAM_TOKEN`、`DDOLMENG_SLACK_TOKEN`(ユーザートークンなら `DDOLMENG_SLACK_COOKIE` も)、音声メモ用の `SONIOX_API_KEY`、KakaoTalk フィルター用の `DDOLMENG_JEV_API_KEY`、そして git にコミット情報がまだ無いときインストーラーが設定する `DDOLMENG_GIT_NAME` / `DDOLMENG_GIT_EMAIL` です。
+
+KakaoTalk フィルターは `~/.ddolmeng/kakao-filter.config.json` を別に使います。ここも全項目が任意です。自分だけのチャットの id、ボットが使う送信者 id、自分の送信者 id、任せた部屋と優先する部屋、自分の名前、仕事のキーワード、分類器のキーが入った Keychain の項目です。表は [`references/kakao.md`](skills/ddolmeng-mode/references/kakao.md) にあります。
 
 ## オンボーディング
 
@@ -148,9 +163,24 @@ Slack で Ddolmeng が送るメッセージは、どの関数から送っても�
 
 トークンは `DDOLMENG_SLACK_TOKEN`(ユーザートークンなら `DDOLMENG_SLACK_COOKIE` も)、`DDOLMENG_TELEGRAM_TOKEN`、`DDOLMENG_DISCORD_TOKEN` から読みます。
 
+## 困ったとき
+
+| 症状 | 原因と対処 |
+|---|---|
+| `ddolmeng: command not found` | `bun link` が PATH に届いていません。`skills/ddolmeng-mode/scripts` で `bun link` を実行し、`~/.bun/bin` を PATH に入れてください。 |
+| エージェントがスキルを知らない | 別のフォルダーからスキルを読むエージェントです。`SKILLS_DIR=<そのフォルダー>` を付けてインストールをやり直してください。 |
+| `install.sh` が "Still to do" の行で終わる | 各行はインストーラーが代わりにできなかったことです。片付けてからもう一度実行します。既存のファイルを上書きせず、動いているサービスを再起動もしません。 |
+| `ddolmeng sync` が pane を見つけない | 別の herdr サーバーと話しています。`herdr status server` と、設定しているなら `HERDR_SOCKET_PATH` を確認してください。 |
+| Discord の inbound が 4014 で切れる | Message Content インテントが無効です。Developer Portal の Bot 画面で有効にします。 |
+| ボットが何も返さない | 環境変数にトークンが無いか、`ownerId` / `dmChannelId` がまだ空です。 |
+| レーンが閉じない | `Done =` のシグナルを証明できない状態です。`ddolmeng watch` が拒否の理由を出すので、シグナルを一つずつ手で実行してください。 |
+| 音声メモが `[voice]` だけで届く | 音声認識のキーがありません。`SONIOX_API_KEY` を渡すか、Keychain の項目 `soniox-api-key` / `ddolmeng` を作ります。 |
+| KakaoTalk フィルターが何でも起こす | 分類できないときは落とすより起こすようにしてあります。分類器のキー(`DDOLMENG_JEV_API_KEY`、または `kakao-filter.config.json` に書いた Keychain の項目)を確認してください。 |
+| 期待したものを起こさない | フィルターの設定は既定で空です。`self_chat_ids`、`bot_sender_ids`、`owner_sender_ids` に自分の id を入れてください。 |
+
 ## テスト
 
-CI はありません。テストはローカルで回します。
+CI がすべてのプルリクエストと `main` への push で、テスト、型チェック、同梱するシェルスクリプトの構文チェックを回します([`.github/workflows/ci.yml`](.github/workflows/ci.yml))。ローカルでは同じことをこうします。
 
 ```sh
 cd skills/ddolmeng-mode/scripts
@@ -160,6 +190,10 @@ bunx tsc --noEmit  # 型チェック
 ```
 
 テストが本物の pane、リポジトリ、GitHub に触れることはありません。
+
+## 貢献
+
+まず issue を立て、`<type>/<issue>-<slug>` のブランチを切り、実行したコマンドとその出力を書いた PR を出してください。詳しくは [CONTRIBUTING.md](CONTRIBUTING.md) にあります。
 
 ## ライセンス
 
