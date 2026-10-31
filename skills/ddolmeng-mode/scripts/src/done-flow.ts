@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 
 import { type DdolmengConfig, fill } from "./config.ts";
 import { type Lane, type Registry, statusOf, withStatus } from "./registry.ts";
@@ -44,8 +44,18 @@ export const objectDone = async (deps: FlowDeps, lane: Lane, reasons: readonly s
   return `LANE_NOT_DONE ${lane.key} ${reasons.join("; ")}`;
 };
 
+// git lists worktrees by their real path (/private/var/... on macOS), while a lane may record one through
+// a symlink (/var/...). Without resolving both, one worktree is checked and removed twice.
+const real = (path: string): string => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+};
+
 export const discoverWorktrees = async (lane: Lane, run: Runner, extraRoots: readonly string[] = []): Promise<string[]> => {
-  const found = new Set<string>(lane.worktrees ?? []);
+  const found = new Set<string>((lane.worktrees ?? []).map(real));
   const ours = (name: string) => name === lane.key || name.startsWith(`${lane.key}-`);
   for (const root of new Set([lane.cwd ?? "", ...extraRoots].filter(Boolean))) {
     const r = await run(["git", "-C", root, "worktree", "list", "--porcelain"]);
@@ -53,7 +63,7 @@ export const discoverWorktrees = async (lane: Lane, run: Runner, extraRoots: rea
     let path = "";
     for (const line of r.out.split("\n")) {
       if (line.startsWith("worktree ")) path = line.slice(9);
-      else if (line.startsWith("branch ") && path !== root && (ours(line.split("/").pop() ?? "") || ours(path.split("/").pop() ?? ""))) found.add(path);
+      else if (line.startsWith("branch ") && path !== root && (ours(line.split("/").pop() ?? "") || ours(path.split("/").pop() ?? ""))) found.add(real(path));
     }
   }
   return [...found];
@@ -77,6 +87,10 @@ export const closeLane = async (deps: FlowDeps, lane: Lane, note: string): Promi
   const checks = await checkDone(lane.done, deps.run, signalIo(deps, lane));
   const lines = checks.map((c) => `SIGNAL ${c.ok ? "OK " : "NOT"} ${c.signal} -> ${c.detail}`);
   if (checks.some((c) => !c.ok)) return { closed: false, lines: [...lines, `REFUSED ${lane.key}: a Done signal is not live`] };
+  // git refuses to remove a dirty worktree, but not one whose commits reached no remote; on a detached HEAD
+  // removing it drops the commits' last reference. A direct close refuses here, as the automatic close does.
+  const blocked = await unpushedWork(deps, lane);
+  if (blocked.length) return { closed: false, lines: [...lines, ...blocked.map((b) => `REFUSED ${lane.key}: ${b}`)] };
   const cleanup: string[] = [];
   const hook = deps.config.hooks.threadDone;
   if (hook && lane.thread !== "none") {
@@ -105,7 +119,7 @@ const settle = async (deps: FlowDeps, lane: Lane, evidence: string): Promise<str
   const verified = withStatus(lane, "verified-done", "Done signals read back live", iso(deps.clock));
   await deps.registry.write(verified);
   const result = await closeLane(deps, verified, `Done: ${evidence}`);
-  if (!result.closed) return objectDone(deps, (await deps.registry.read(lane.key)) ?? verified, result.lines.filter((l) => l.startsWith("SIGNAL NOT")));
+  if (!result.closed) return objectDone(deps, (await deps.registry.read(lane.key)) ?? verified, result.lines.filter((l) => l.startsWith("SIGNAL NOT") || l.includes("unpushed work in ")));
   return `LANE_CLOSED ${lane.key} ${result.lines.at(-1)?.split(" ").slice(2).join(" ") ?? ""}`;
 };
 

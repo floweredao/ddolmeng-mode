@@ -5,6 +5,7 @@ import { ackSeen, sendVerified, UnsafeTextError } from "../src/panes.ts";
 import { type Lane, Registry, statusOf } from "../src/registry.ts";
 import { defaultConfig } from "../src/config.ts";
 import { run } from "../src/run.ts";
+import { realpathSync, rmSync, symlinkSync } from "node:fs";
 import { agentPane, depsFor, fakeClock, newWorld, sent, withState, type World, WT } from "./fakes.ts";
 
 const T0 = Date.parse("2026-01-01T12:00:00.000Z");
@@ -140,23 +141,64 @@ test("text with a backtick never reaches a pane", async () => {
   expect(world.calls).toHaveLength(0);
 });
 
-test("closing a lane removes a worktree of another repository than its cwd, and still keeps one with uncommitted work", async () => {
-  const g = (...args: string[]) => run(["git", ...args]);
-  const root = state.dir;
-  for (const r of ["a", "b"]) {
-    await g("init", "-q", `${root}/${r}`);
-    await g("-C", `${root}/${r}`, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init");
-  }
-  await g("-C", `${root}/b`, "worktree", "add", "-q", "-b", "x-lane", `${root}/b-x-lane`);
-  await g("-C", `${root}/b`, "worktree", "add", "-q", "-b", "x-lane-dirty", `${root}/b-x-lane-dirty`);
-  await Bun.write(`${root}/b-x-lane-dirty/wip.txt`, "wip");
-  await g("-C", `${root}/b-x-lane-dirty`, "add", "wip.txt");
-  const deps = { run, clock: fakeClock(T0), registry: new Registry(`${root}/state`), config: { ...defaultConfig(root), stateDir: `${root}/state`, defaultCwd: `${root}/a` } };
-  const x: Lane = { key: "x-lane", title: "x", thread: "none", brief: "/b.md", done: 'command ["true"]', cwd: `${root}/a`, worktrees: [`${root}/b-x-lane`, `${root}/b-x-lane-dirty`], openedAt: new Date(T0).toISOString() };
-  const r = await closeLane(deps, x, "done");
+// Real git: repository b has a bare origin with main pushed, so a worktree on main has nothing unpushed.
+const gitRepos = async (root: string) => {
+  const g = (...args: string[]) => run(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args]);
+  await g("init", "-q", `${root}/a`);
+  await g("init", "-q", "--bare", `${root}/origin.git`);
+  await g("init", "-q", `${root}/b`);
+  await g("-C", `${root}/b`, "commit", "-q", "--allow-empty", "-m", "init");
+  await g("-C", `${root}/b`, "remote", "add", "origin", `${root}/origin.git`);
+  await g("-C", `${root}/b`, "push", "-q", "origin", "HEAD:refs/heads/main");
+  await g("-C", `${root}/b`, "fetch", "-q", "origin");
+  return g;
+};
+const realDeps = (root: string) => ({ run, clock: fakeClock(T0), registry: new Registry(`${root}/state`), config: { ...defaultConfig(root), stateDir: `${root}/state`, defaultCwd: `${root}/a` } });
+const realLane = (root: string, worktrees: string[]): Lane => ({ key: "x-lane", title: "x", thread: "none", brief: "/b.md", done: 'command ["true"]', cwd: `${root}/a`, worktrees, openedAt: new Date(T0).toISOString() });
+
+test("closing a lane removes a pushed worktree of another repository than its cwd", async () => {
+  const root = realpathSync(state.dir);
+  const g = await gitRepos(root);
+  await g("-C", `${root}/b`, "worktree", "add", "-q", "-b", "x-lane", `${root}/b-x-lane`, "origin/main");
+  const r = await closeLane(realDeps(root), realLane(root, [`${root}/b-x-lane`]), "done");
   expect(r.closed).toBe(true);
   expect(await Bun.file(`${root}/b-x-lane/.git`).exists()).toBe(false);
-  expect(await Bun.file(`${root}/b-x-lane-dirty/wip.txt`).exists()).toBe(true);
   expect(r.lines.at(-1)).toContain(`worktree ${root}/b-x-lane removed`);
-  expect(r.lines.at(-1)).toContain(`worktree ${root}/b-x-lane-dirty kept`);
+});
+
+test("closing directly refuses while a worktree has commits on no remote or uncommitted changes, and removes nothing", async () => {
+  const root = realpathSync(state.dir);
+  const g = await gitRepos(root);
+  await g("-C", `${root}/b`, "worktree", "add", "-q", "-b", "x-lane", `${root}/b-x-lane`, "origin/main");
+  await g("-C", `${root}/b-x-lane`, "commit", "-q", "--allow-empty", "-m", "not pushed");
+  await g("-C", `${root}/b`, "worktree", "add", "-q", "--detach", `${root}/b-x-lane-detached`, "origin/main");
+  await g("-C", `${root}/b-x-lane-detached`, "commit", "-q", "--allow-empty", "-m", "not pushed, detached");
+  await g("-C", `${root}/b`, "worktree", "add", "-q", "-b", "x-lane-dirty", `${root}/b-x-lane-dirty`, "origin/main");
+  await Bun.write(`${root}/b-x-lane-dirty/wip.txt`, "wip");
+  await g("-C", `${root}/b-x-lane-dirty`, "add", "wip.txt");
+  const deps = realDeps(root);
+  const wts = [`${root}/b-x-lane`, `${root}/b-x-lane-detached`, `${root}/b-x-lane-dirty`];
+  const r = await closeLane(deps, realLane(root, wts), "done");
+  expect(r.closed).toBe(false);
+  for (const wt of wts) {
+    expect(await Bun.file(`${wt}/.git`).exists()).toBe(true);
+    expect(r.lines).toContain(`REFUSED x-lane: unpushed work in ${wt}`);
+  }
+  expect(await deps.registry.read("x-lane")).toBeNull();
+});
+
+test("a worktree recorded through a symlinked path is checked and removed once, not twice", async () => {
+  const root = realpathSync(state.dir);
+  const g = await gitRepos(root);
+  await g("-C", `${root}/b`, "worktree", "add", "-q", "-b", "x-lane", `${root}/b-x-lane`, "origin/main");
+  symlinkSync(root, `${root}-link`);
+  try {
+    const r = await closeLane(realDeps(root), { ...realLane(root, [`${root}-link/b-x-lane`]), cwd: `${root}/b` }, "done");
+    expect(r.closed).toBe(true);
+    const receipt = r.lines.at(-1) ?? "";
+    expect(receipt.match(/worktree \S+ (removed|kept)/g)).toHaveLength(1);
+    expect(receipt).toContain("removed");
+  } finally {
+    rmSync(`${root}-link`);
+  }
 });
