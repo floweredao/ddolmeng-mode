@@ -25,7 +25,7 @@ import { appleWatch } from "./apple-watch.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { realTimers } from "./messenger/typing.ts";
-import { transcribe, TranscriptionError } from "./messenger/voice.ts";
+import { transcribe, transcribeDownload, TranscriptionError } from "./messenger/voice.ts";
 
 const USAGE = `ddolmeng <command> [options]
 
@@ -318,8 +318,7 @@ try {
           seen: { read: () => Bun.file(seenFile).json(), write: async (v) => { await Bun.write(seenFile, JSON.stringify(v)); } },
           transcribe: async (fileUrl, filename, id) => {
             const path = join(tmpdir(), `ddolmeng-voice-${id}-${filename.replace(/[^\w.-]/g, "_")}`);
-            await Bun.write(path, await fetch(fileUrl).then((r) => r.arrayBuffer()));
-            return transcribe(run, config.hooks.transcribe, path);
+            return transcribeDownload(run, config.hooks.transcribe, await fetch(fileUrl).then((r) => r.arrayBuffer()), path);
           },
         });
         await new Promise(() => {});
