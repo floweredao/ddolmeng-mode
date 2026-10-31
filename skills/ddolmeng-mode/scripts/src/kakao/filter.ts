@@ -92,6 +92,15 @@ function compact(m: Message) {
 }
 function wake(reason: string): Decision { return { wake: true, reason, source: "rule" }; }
 function quiet(reason: string): Decision { return { wake: false, reason, source: "rule" }; }
+// A failed read (keychain still locked after login, prompt dismissed) is forgotten so the next
+// message reads again; only a successful read is reused.
+export function memoizeSuccess<T>(read: () => Promise<T>): () => Promise<T> {
+  let cached: Promise<T> | undefined;
+  return () => cached ??= read().catch(error => {
+    cached = undefined;
+    throw error;
+  });
+}
 
 export async function main(argv: string[]): Promise<void> {
   process.umask(0o077);
@@ -150,21 +159,20 @@ export async function main(argv: string[]): Promise<void> {
   const finish = db.query("UPDATE audit SET kind=?,wake=?,reason=?,source=?,scores=?,elapsed_ms=? WHERE id=?");
   const store = db.query("UPDATE audit SET account_hash=?,chat_id=?,message_id=?,sender_id=?,timestamp=?,message=? WHERE id=?");
   const past = db.query("SELECT message,reason,wake,source FROM audit WHERE account_hash=? AND chat_id=? AND id<? AND message IS NOT NULL ORDER BY id DESC LIMIT 64");
-  let keyPromise: Promise<string> | undefined;
+  const readKeychain = memoizeSuccess(async () => {
+    const proc = Bun.spawn(["/usr/bin/security", "find-generic-password", "-s",
+      config.keychain_service, "-a", config.keychain_account, "-w"], {
+      stdout: "pipe", stderr: "ignore", signal: AbortSignal.timeout(timeout),
+    });
+    const secret = (await new Response(proc.stdout).text()).trim();
+    if (await proc.exited !== 0 || !secret) throw new FilterError("keychain_unavailable");
+    return secret;
+  });
   async function key(): Promise<string> {
     if (testEndpoint) return "synthetic-test-key";
     const fromEnv = process.env["DDOLMENG_JEV_API_KEY"];
     if (fromEnv) return fromEnv;
-    keyPromise ??= (async () => {
-      const proc = Bun.spawn(["/usr/bin/security", "find-generic-password", "-s",
-        config.keychain_service, "-a", config.keychain_account, "-w"], {
-        stdout: "pipe", stderr: "ignore", signal: AbortSignal.timeout(timeout),
-      });
-      const secret = (await new Response(proc.stdout).text()).trim();
-      if (await proc.exited !== 0 || !secret) throw new FilterError("keychain_unavailable");
-      return secret;
-    })();
-    return keyPromise;
+    return readKeychain();
   }
   function emit(id: number, m: Message | null, raw: string, d: Decision) {
     if (d.wake) console.log("KAKAO_WAKE " + JSON.stringify({

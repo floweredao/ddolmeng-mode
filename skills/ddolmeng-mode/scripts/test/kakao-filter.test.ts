@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 
+import { memoizeSuccess } from "../src/kakao/filter.ts";
 import { kakaoSend } from "../src/kakao/send.ts";
 import type { Runner } from "../src/run.ts";
 import { withState } from "./fakes.ts";
@@ -233,6 +234,19 @@ scenario("fast-lane-backpressure", async f => {
   expect(early).toEqual(["model_backpressure", "owner_self_dm"]);
   expect(f.requests).toHaveLength(2);
 }, "held");
+
+test("a failed Keychain read is retried on the next call and a successful read is kept", async () => {
+  let calls = 0;
+  const read = memoizeSuccess(async () => {
+    calls++;
+    if (calls === 1) throw new Error("keychain_unavailable");
+    return "synthetic-key";
+  });
+  await expect(read()).rejects.toThrow("keychain_unavailable");
+  expect(await read()).toBe("synthetic-key");
+  expect(await read()).toBe("synthetic-key");
+  expect(calls).toBe(2);
+});
 
 test("kakaoSend returns sent:true and passes message text as one argument once", async () => {
   const calls: (readonly string[])[] = [];
