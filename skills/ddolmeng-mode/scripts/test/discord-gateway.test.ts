@@ -16,8 +16,15 @@ const harness = (history: Record<string, unknown[]> = {}, seenStart: Record<stri
   const rest = new Discord(async (req) => {
     requests.push(req);
     const path = req.url.replace("https://discord.com/api/v10", "");
-    const list = /^\/channels\/(\w+)\/messages\?limit=50$/.exec(path);
-    if (list) return ok(history[list[1] ?? ""] ?? []);
+    const list = /^\/channels\/(\w+)\/messages\?(.*)$/.exec(path);
+    if (list) {
+      // Discord answers newest first, and `before` asks for the page older than that message.
+      const query = new URLSearchParams(list[2] ?? "");
+      const all = (history[list[1] ?? ""] ?? []) as { id: string }[];
+      const before = query.get("before");
+      const from = before ? all.findIndex((m) => m.id === before) + 1 : 0;
+      return ok(all.slice(from, from + Number(query.get("limit") ?? 50)));
+    }
     return ok({});
   }, fakeClock(NOW), "BOT");
   const conns: { sent: unknown[]; msg: (f: unknown) => void; close: (code: number) => void; closed: boolean }[] = [];
@@ -101,6 +108,24 @@ test("an ACKed heartbeat keeps the socket, and op 1 from the server is answered 
   c?.msg({ op: 1 });
   expect(h.lines.some((l) => l.startsWith("PRESENCE_RECONNECT"))).toBe(false);
   expect(c?.sent.filter((f) => (f as { op: number }).op === 1)).toHaveLength(3);
+});
+
+const noise = (count: number, firstAt: number) =>
+  Array.from({ length: count }, (_, i) => ({ id: idAt(firstAt + i * 10), content: "noise", author: { id: "999" } })).reverse();
+
+test("catch-up pages past the newest 50, so an owner message behind a busy channel is still recovered", async () => {
+  const older = idAt(NOW + 1000);
+  const h = harness({ [DM]: [...noise(60, NOW + 2000), { id: older, content: "please look", author: { id: OWNER } }] });
+  const inbound = await startInbound(opts(), h.deps);
+  await inbound.catchUp("ready");
+  expect(h.lines.filter((l) => l.startsWith("INBOUND ")).map((l) => l.split(" ")[2])).toEqual([`msg=${older}`]);
+});
+
+test("a channel with more history than the page budget reports truncated instead of skipping it silently", async () => {
+  const h = harness({ [DM]: noise(300, NOW + 1000) });
+  const inbound = await startInbound(opts(), h.deps);
+  await inbound.catchUp("periodic");
+  expect(h.lines.find((l) => l.startsWith("GATEWAY_CATCHUP"))).toContain("truncated=1");
 });
 
 test("catch-up on READY recovers an owner message older than one a live event already marked seen", async () => {

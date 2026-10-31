@@ -33,8 +33,10 @@ export class Discord {
     })).id;
   }
 
-  async recent(channelId: string, limit = 50): Promise<DiscordMessage[]> {
-    return this.call<DiscordMessage[]>("GET", `/channels/${channelId}/messages?limit=${limit}`);
+  /** Newest first. `before` asks for the page older than that message id. */
+  async recent(channelId: string, limit = 50, before?: string): Promise<DiscordMessage[]> {
+    const query = new URLSearchParams({ limit: String(limit), ...(before ? { before } : {}) });
+    return this.call<DiscordMessage[]>("GET", `/channels/${channelId}/messages?${query}`);
   }
 
   /** Id of the newest message by userId among the channel's last 50, if any. */

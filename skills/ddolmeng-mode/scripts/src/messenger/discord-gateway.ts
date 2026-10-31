@@ -4,9 +4,11 @@
 //
 // - Zombie sockets: a heartbeat whose ACK has not arrived by the next beat means the socket is dead
 //   even though it never closed, so it reconnects (PRESENCE_RECONNECT reason=zombie ...).
-// - Missed messages: on every READY and every catchupMs, the newest 50 messages of the DM, the guild's
-//   text channels and its active threads are read back. Newest-N rather than after=seen, because a
-//   live message can advance seen past an older one that never arrived. Handled ids are deduplicated.
+// - Missed messages: on every READY and every catchupMs, the DM, the guild's text channels and its
+//   active threads are read back in pages of 50, newest first, until a page reaches what the last run
+//   saw. Newest-N rather than after=seen, because a live message can advance seen past an older one
+//   that never arrived. Handled ids are deduplicated, and a channel with more unseen history than the
+//   page budget is reported as truncated instead of being skipped quietly.
 // - Routine sweeps print GATEWAY_CATCHUP, which the monitor filter ignores, so they never wake the lead.
 import type { Discord, DiscordMessage } from "./discord.ts";
 import { EYES } from "./discord.ts";
@@ -14,6 +16,10 @@ import { EYES } from "./discord.ts";
 export const GATEWAY_URL = "wss://gateway.discord.gg/?v=10&encoding=json";
 // GUILDS | GUILD_MESSAGES | DIRECT_MESSAGES | MESSAGE_CONTENT
 export const INBOUND_INTENTS = (1 << 0) | (1 << 9) | (1 << 12) | (1 << 15);
+// One catch-up reads at most CATCHUP_MAX_PAGES pages of CATCHUP_PAGE messages per channel, so a very
+// busy channel cannot page forever. Hitting the bound is reported, never silently dropped.
+export const CATCHUP_PAGE = 50;
+export const CATCHUP_MAX_PAGES = 5;
 
 export type GatewayConn = {
   send(data: string): void;
@@ -99,15 +105,30 @@ export const startInbound = async (o: InboundOptions, deps: InboundDeps): Promis
     }
     let found = 0;
     let failed = 0;
+    let truncated = 0;
     for (const id of ids) {
-      const msgs = await deps.rest.recent(id).catch(() => undefined);
-      if (!msgs) { failed++; continue; }
-      for (const m of msgs.filter((x) => x.author?.id === o.ownerId && owed(id, x.id)).reverse()) {
+      const floor = BigInt(base[id] ?? startFloor);
+      const missed: DiscordMessage[] = [];
+      let before: string | undefined;
+      let reachedSeen = false;
+      let unreadable = false;
+      for (let page = 0; page < CATCHUP_MAX_PAGES; page++) {
+        const msgs = await deps.rest.recent(id, CATCHUP_PAGE, before).catch(() => undefined);
+        if (!msgs) { unreadable = true; break; }
+        missed.push(...msgs.filter((x) => x.author?.id === o.ownerId && owed(id, x.id)));
+        const oldest = msgs.at(-1)?.id;
+        if (!oldest || msgs.length < CATCHUP_PAGE || BigInt(oldest) <= floor) { reachedSeen = true; break; }
+        before = oldest;
+      }
+      if (unreadable) { failed++; continue; }
+      if (!reachedSeen) truncated++;
+      // Oldest first across every page, so the lead reads the missed conversation in the order it happened.
+      for (const m of missed.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1))) {
         found++;
         await handle({ ...m, channel_id: id }, `catchup-${why}`);
       }
     }
-    if (o.dry || found || failed) out(`GATEWAY_CATCHUP why=${why} channels=${ids.length} recovered=${found} failed=${failed}`);
+    if (o.dry || found || failed || truncated) out(`GATEWAY_CATCHUP why=${why} channels=${ids.length} recovered=${found} failed=${failed} truncated=${truncated}`);
   };
   let running: Promise<void> | undefined;
   const catchUp = (why: string): Promise<void> => {
