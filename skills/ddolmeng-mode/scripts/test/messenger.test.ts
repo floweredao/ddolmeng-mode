@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { Discord, discordPresence } from "../src/messenger/discord.ts";
-import { type Http, type HttpRequest, type HttpResponse, MessengerError, UnsafeMessageError } from "../src/messenger/http.ts";
+import { fetchHttp, type Http, type HttpRequest, type HttpResponse, MessengerError, UnsafeMessageError } from "../src/messenger/http.ts";
 import { Slack } from "../src/messenger/slack.ts";
 import { slackPresence } from "../src/messenger/slack-presence.ts";
 import { htmlTable, startThinking, Telegram, THINKING } from "../src/messenger/telegram.ts";
@@ -32,6 +32,31 @@ const fakeTimers = () => {
     fire: () => { for (const cb of live) cb(); },
   };
 };
+
+test("a request that is accepted and never answered is aborted at its deadline, not left pending", async () => {
+  const sockets: { end: () => void }[] = [];
+  const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: (socket) => { sockets.push(socket); } } });
+  try {
+    const started = Date.now();
+    const failed = await fetchHttp({ method: "GET", url: `http://127.0.0.1:${server.port}/`, timeoutMs: 200 }).catch((e: unknown) => e);
+    expect((failed as Error).name).toBe("TimeoutError");
+    expect(Date.now() - started).toBeLessThan(3_000);
+  } finally {
+    for (const socket of sockets) socket.end();
+    server.stop(true);
+  }
+});
+
+test("a server that answers is unaffected by the deadline", async () => {
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("pong", { headers: { "X-Probe": "1" } }) });
+  try {
+    const res = await fetchHttp({ method: "GET", url: `http://127.0.0.1:${server.port}/` });
+    expect(res).toMatchObject({ status: 200, body: "pong" });
+    expect(res.headers["x-probe"]).toBe("1");
+  } finally {
+    await server.stop(true);
+  }
+});
 
 test("a Slack post that hits the rate limit waits retry-after seconds, retries, and lands in the thread", async () => {
   const { http, seen } = fakeHttp((_, n) => (n === 1 ? ok({ ok: false, error: "ratelimited" }, 429, { "retry-after": "3" }) : ok({ ok: true, channel: "C1", ts: "111.222" })));

@@ -2,6 +2,8 @@ import type { Clock } from "../run.ts";
 import { guardText, type Http, MessengerError, withBackoff } from "./http.ts";
 import type { ThreadLedger } from "./thread-ledger.ts";
 
+export const UPLOAD_TIMEOUT_MS = 120_000;
+
 export type SlackAuth = { readonly token: string; readonly cookie?: string };
 export type Posted = { readonly channel: string; readonly ts: string };
 
@@ -44,7 +46,8 @@ export class Slack {
 
   async upload(channel: string, filename: string, bytes: Uint8Array<ArrayBuffer>, threadTs?: string, title?: string): Promise<string> {
     const slot = await this.call("files.getUploadURLExternal", { filename, length: bytes.byteLength });
-    const put = await withBackoff(this.http, this.clock, { method: "POST", url: String(slot.upload_url), body: bytes });
+    // Sending the bytes can legitimately take longer than a REST call, so it gets its own deadline.
+    const put = await withBackoff(this.http, this.clock, { method: "POST", url: String(slot.upload_url), body: bytes, timeoutMs: UPLOAD_TIMEOUT_MS });
     if (put.status !== 200) throw new MessengerError(`slack upload: ${put.status}`, put.status);
     await this.call("files.completeUploadExternal", { files: [{ id: slot.file_id, title: title ?? filename }], channel_id: channel, ...(threadTs ? { thread_ts: threadTs } : {}) });
     return String(slot.file_id);

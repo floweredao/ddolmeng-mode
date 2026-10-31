@@ -5,12 +5,19 @@ export type HttpRequest = {
   readonly url: string;
   readonly headers?: Readonly<Record<string, string>>;
   readonly body?: string | FormData | Uint8Array<ArrayBuffer>;
+  // Deadline for this one request; DEFAULT_HTTP_TIMEOUT_MS when absent.
+  readonly timeoutMs?: number;
 };
 export type HttpResponse = { readonly status: number; readonly headers: Readonly<Record<string, string>>; readonly body: string };
 export type Http = (req: HttpRequest) => Promise<HttpResponse>;
 
+// Without a deadline, a request that is accepted and never answered (a half-open socket after the machine
+// sleeps, a hung proxy) stays pending for the life of the process. That silently stops Discord catch-up,
+// whose guard waits on the pending promise, and leaves a url Done signal hanging instead of failing.
+export const DEFAULT_HTTP_TIMEOUT_MS = 30_000;
+
 export const fetchHttp: Http = async (req) => {
-  const res = await fetch(req.url, { method: req.method, headers: req.headers, body: req.body });
+  const res = await fetch(req.url, { method: req.method, headers: req.headers, body: req.body, signal: AbortSignal.timeout(req.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS) });
   const headers: Record<string, string> = {};
   res.headers.forEach((v, k) => {
     headers[k.toLowerCase()] = v;
