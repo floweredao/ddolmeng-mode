@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { Discord, discordPresence } from "../src/messenger/discord.ts";
 import { fetchHttp, type Http, type HttpRequest, type HttpResponse, MessengerError, UnsafeMessageError } from "../src/messenger/http.ts";
@@ -6,7 +9,7 @@ import { Slack } from "../src/messenger/slack.ts";
 import { slackPresence } from "../src/messenger/slack-presence.ts";
 import { htmlTable, startThinking, Telegram, THINKING } from "../src/messenger/telegram.ts";
 import { typingWhile } from "../src/messenger/typing.ts";
-import { transcribe, TranscriptionError } from "../src/messenger/voice.ts";
+import { transcribe, transcribeDownload, TranscriptionError } from "../src/messenger/voice.ts";
 import { fakeClock } from "./fakes.ts";
 
 type Script = (req: HttpRequest, n: number) => HttpResponse;
@@ -170,6 +173,23 @@ test("a voice note becomes text through the configured hook, and a failing or em
   expect(calls[0]).toEqual(["stt", "--file", "/tmp/v 1.ogg"]);
   await expect(transcribe(async () => ({ code: 0, out: "", err: "" }), ["stt", "{file}"], "/a.ogg")).rejects.toBeInstanceOf(TranscriptionError);
   await expect(transcribe(run, undefined, "/a.ogg")).rejects.toBeInstanceOf(TranscriptionError);
+});
+
+test("a downloaded voice note is deleted after transcription, whether it succeeds or fails", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ddolmeng-voice-test-"));
+  try {
+    const path = join(dir, "voice.ogg");
+    const seen: boolean[] = [];
+    const ok = async (argv: readonly string[]) => { seen.push(await Bun.file(argv[1] ?? "").exists()); return { code: 0, out: "ship it", err: "" }; };
+    expect(await transcribeDownload(ok, ["stt", "{file}"], new Uint8Array([1, 2, 3]), path)).toBe("ship it");
+    expect(seen).toEqual([true]);
+    expect(await Bun.file(path).exists()).toBe(false);
+    const failing = async () => ({ code: 1, out: "", err: "no model" });
+    await expect(transcribeDownload(failing, ["stt", "{file}"], new Uint8Array([1]), path)).rejects.toBeInstanceOf(TranscriptionError);
+    expect(await Bun.file(path).exists()).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("Slack presence opens one client-type socket with the cookie, then only tickles it; release closes it and sets away", async () => {
