@@ -2,7 +2,9 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 
 import { claimDone, closeLane, objectDone, watchTick } from "../src/done-flow.ts";
 import { ackSeen, sendVerified, UnsafeTextError } from "../src/panes.ts";
-import { type Lane, statusOf } from "../src/registry.ts";
+import { type Lane, Registry, statusOf } from "../src/registry.ts";
+import { defaultConfig } from "../src/config.ts";
+import { run } from "../src/run.ts";
 import { agentPane, depsFor, fakeClock, newWorld, sent, withState, type World, WT } from "./fakes.ts";
 
 const T0 = Date.parse("2026-01-01T12:00:00.000Z");
@@ -40,7 +42,7 @@ test("five quiet minutes after a claim the lane is closed, its thread marked don
   expect(lines[0]).toStartWith("LANE_CLOSED demo-lane");
   expect(closedVia()).toEqual([["herdr", "pane", "close", "w:p1"]]);
   expect(world.calls).toContainEqual(["notify", "chat:team/123", "Done: merged acme/app#1 abc123"]);
-  expect(world.calls).toContainEqual(["git", "-C", "/repo", "worktree", "remove", WT]);
+  expect(world.calls).toContainEqual(["git", "-C", WT, "worktree", "remove", WT]);
   const after = await at(T0).registry.read("demo-lane");
   expect(after && statusOf(after)).toBe("closed");
   expect(await watchTick(at(T0 + 9 * MIN))).toEqual([]);
@@ -136,4 +138,25 @@ test("each message carries its own id, and only the lane's ACK line counts as re
 test("text with a backtick never reaches a pane", async () => {
   await expect(sendVerified(at(T0).run, at(T0).clock, "w:p1", "run `rm -rf`")).rejects.toBeInstanceOf(UnsafeTextError);
   expect(world.calls).toHaveLength(0);
+});
+
+test("closing a lane removes a worktree of another repository than its cwd, and still keeps one with uncommitted work", async () => {
+  const g = (...args: string[]) => run(["git", ...args]);
+  const root = state.dir;
+  for (const r of ["a", "b"]) {
+    await g("init", "-q", `${root}/${r}`);
+    await g("-C", `${root}/${r}`, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init");
+  }
+  await g("-C", `${root}/b`, "worktree", "add", "-q", "-b", "x-lane", `${root}/b-x-lane`);
+  await g("-C", `${root}/b`, "worktree", "add", "-q", "-b", "x-lane-dirty", `${root}/b-x-lane-dirty`);
+  await Bun.write(`${root}/b-x-lane-dirty/wip.txt`, "wip");
+  await g("-C", `${root}/b-x-lane-dirty`, "add", "wip.txt");
+  const deps = { run, clock: fakeClock(T0), registry: new Registry(`${root}/state`), config: { ...defaultConfig(root), stateDir: `${root}/state`, defaultCwd: `${root}/a` } };
+  const x: Lane = { key: "x-lane", title: "x", thread: "none", brief: "/b.md", done: 'command ["true"]', cwd: `${root}/a`, worktrees: [`${root}/b-x-lane`, `${root}/b-x-lane-dirty`], openedAt: new Date(T0).toISOString() };
+  const r = await closeLane(deps, x, "done");
+  expect(r.closed).toBe(true);
+  expect(await Bun.file(`${root}/b-x-lane/.git`).exists()).toBe(false);
+  expect(await Bun.file(`${root}/b-x-lane-dirty/wip.txt`).exists()).toBe(true);
+  expect(r.lines.at(-1)).toContain(`worktree ${root}/b-x-lane removed`);
+  expect(r.lines.at(-1)).toContain(`worktree ${root}/b-x-lane-dirty kept`);
 });

@@ -85,9 +85,10 @@ export const closeLane = async (deps: FlowDeps, lane: Lane, note: string): Promi
   }
   if (lane.tab) cleanup.push((await deps.run(["herdr", "tab", "close", lane.tab])).code === 0 ? `tab ${lane.tab} closed` : `tab ${lane.tab} not closed`);
   else if (lane.pane) cleanup.push((await deps.run(["herdr", "pane", "close", lane.pane])).code === 0 ? `pane ${lane.pane} closed` : `pane ${lane.pane} not closed`);
-  const root = lane.cwd ?? deps.config.defaultCwd;
+  // Removed through the worktree's own repository: a worktree of another repository than the lane's cwd
+  // (listed on the lane, or found under defaultCwd) is refused from cwd with "is not a working tree".
   for (const wt of (await discoverWorktrees(lane, deps.run, [deps.config.defaultCwd])).filter(exists)) {
-    const r = await deps.run(["git", "-C", root, "worktree", "remove", wt]);
+    const r = await deps.run(["git", "-C", wt, "worktree", "remove", wt]);
     cleanup.push(r.code === 0 ? `worktree ${wt} removed` : `worktree ${wt} kept: ${r.err.slice(0, 120)}`);
   }
   const at = iso(deps.clock);
