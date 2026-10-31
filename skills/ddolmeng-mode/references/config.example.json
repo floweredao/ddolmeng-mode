@@ -56,9 +56,9 @@
     ]
   },
   "discord": {
-    "ownerId": "757139428589437009",
-    "guildId": "1528042120970240050",
-    "dmChannelId": "1553607344527773706",
+    "ownerId": "",
+    "guildId": "",
+    "dmChannelId": "",
     "catchupMs": 120000
   }
 }

@@ -1,7 +1,12 @@
 const file = Bun.argv[2];
 if (!file) throw new Error("usage: soniox-stt.ts <audio-file>");
 
-const key = (await Bun.$`security find-generic-password -a ddolmeng -s soniox-api-key -w`.text()).trim();
+// SONIOX_API_KEY wins; otherwise the key is read from the macOS Keychain item
+// SONIOX_KEYCHAIN_SERVICE / SONIOX_KEYCHAIN_ACCOUNT (default soniox-api-key / ddolmeng).
+const service = process.env.SONIOX_KEYCHAIN_SERVICE || "soniox-api-key";
+const account = process.env.SONIOX_KEYCHAIN_ACCOUNT || "ddolmeng";
+const key = process.env.SONIOX_API_KEY || (await Bun.$`security find-generic-password -a ${account} -s ${service} -w`.nothrow().quiet().text()).trim();
+if (!key) throw new Error("no Soniox key: set SONIOX_API_KEY or add Keychain item " + service + " / " + account);
 const api = async (path: string, init: RequestInit = {}) => {
   const res = await fetch(`https://api.soniox.com${path}`, {
     ...init,

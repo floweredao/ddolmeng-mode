@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs the Ddolmeng's own tools on a fresh Mac, in the order of references/setup.md: base CLIs, herdr (server
 # LaunchAgent, post-login lead resume, permission check), omo with the global git rules, agent-messenger and the
-# `ddolmeng` CLI, voice transcription, KakaoTalk (lazykatok from the floweredao fork), mail (zele) and the Apple apps.
+# `ddolmeng` CLI, voice transcription, KakaoTalk (lazykatok from the project's fork), mail (zele) and the Apple apps.
 # Optional, asked one by one (setup.md 10-16): iPhone control (iPhone-use), the Aside browser, computer use, wrangler,
 # Tailscale, instabox and the shared skills (k-skill, visual-learning, stylegallery). Logins and macOS permissions stay
 # with the owner; `~/.ddolmeng/doctor.sh` checks every tool after.
@@ -13,7 +13,8 @@
 #   IPHONE_USE_SRC (default ~/src/iPhone-use), DDOLMENG_NO_LOAD=1 (write LaunchAgents, load none),
 #   DDOLMENG_OPTIONAL="iphone aside computer wrangler tailscale instabox skills" or "all" (optional tools to install
 #   without asking; with no terminal, none are installed unless listed here),
-#   DDOLMENG_SKIP="tools kakao iphone skills git" (parts to skip; "tools" skips every third-party installer).
+#   DDOLMENG_SKIP="tools kakao iphone skills git" (parts to skip; "tools" skips every third-party installer),
+#   DDOLMENG_GIT_NAME / DDOLMENG_GIT_EMAIL (commit identity, set only when git has none).
 # Secrets are never written here: tokens come from env or the Keychain, by name only (references/setup.md).
 set -euo pipefail
 
@@ -182,8 +183,10 @@ if ! skipped git; then
   done
   setg() { git config --global --get "$1" >/dev/null || git config --global "$1" "$2"; }
   setg core.hooksPath "$hooks"
-  setg user.name "Peter Kim"
-  setg user.email "50175475+floweredao@users.noreply.github.com"
+  # The commit identity is yours: DDOLMENG_GIT_NAME / DDOLMENG_GIT_EMAIL set it when git has none yet.
+  [ -z "${DDOLMENG_GIT_NAME:-}" ] || setg user.name "$DDOLMENG_GIT_NAME"
+  [ -z "${DDOLMENG_GIT_EMAIL:-}" ] || setg user.email "$DDOLMENG_GIT_EMAIL"
+  git config --global --get user.email >/dev/null || todo+=("set your commit identity: git config --global user.name \"Your Name\" && git config --global user.email you@example.com")
   setg init.defaultBranch main
   setg push.autoSetupRemote true
   setg pull.ff only

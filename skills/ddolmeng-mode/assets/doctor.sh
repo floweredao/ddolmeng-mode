@@ -54,25 +54,25 @@ else
 fi
 
 # Voice notes
-if key soniox-api-key ddolmeng; then ok "Soniox key (Keychain soniox-api-key / ddolmeng)"; else no "Soniox key: Keychain service soniox-api-key, account ddolmeng"; fi
+sx_s="${SONIOX_KEYCHAIN_SERVICE:-soniox-api-key}"; sx_a="${SONIOX_KEYCHAIN_ACCOUNT:-ddolmeng}"
+if [ -n "${SONIOX_API_KEY:-}" ]; then ok "Soniox key (SONIOX_API_KEY)"; elif key "$sx_s" "$sx_a"; then ok "Soniox key (Keychain $sx_s / $sx_a)"; else no "Soniox key: SONIOX_API_KEY, or Keychain service $sx_s, account $sx_a"; fi
 if [ -n "$(cfg '.hooks.transcribe[0]')" ] && [ -e "$HOME/.ddolmeng/soniox-stt.ts" ]; then ok "hooks.transcribe"; else no "hooks.transcribe: set it in $config (config.example.json)"; fi
 
 # KakaoTalk
 check "lazykatok" "install.sh with cargo (setup.md 7)" have lazykatok
 check "KakaoTalk app" "install KakaoTalk from the App Store and log in" test -d /Applications/KakaoTalk.app
-if key com.speech2text.credentials jev; then ok "Jev key (Keychain com.speech2text.credentials / jev)"; else no "Jev key: Keychain service com.speech2text.credentials, account jev"; fi
+kf="$HOME/.ddolmeng/kakao-filter.config.json"
+jv_s="$(jq -r '.keychain_service // "jev-api-key"' "$kf" 2>/dev/null || echo jev-api-key)"; jv_a="$(jq -r '.keychain_account // "ddolmeng"' "$kf" 2>/dev/null || echo ddolmeng)"
+if [ -n "${DDOLMENG_JEV_API_KEY:-}" ]; then ok "Jev key (DDOLMENG_JEV_API_KEY)"; elif key "$jv_s" "$jv_a"; then ok "Jev key (Keychain $jv_s / $jv_a)"; else no "Jev key: DDOLMENG_JEV_API_KEY, or Keychain service $jv_s, account $jv_a (keychain_service / keychain_account in $kf)"; fi
 check "kakao-filter config" "run install.sh" test -s "$HOME/.ddolmeng/kakao-filter.config.json"
 
 # Mail
 if have zele; then
-  w="$(t 20 zele whoami 2>/dev/null)"
-  for kind in google imap_smtp; do
-    if printf '%s\n' "$w" | grep -A3 "type: $kind" | grep -q 'status: Authenticated'; then ok "zele $kind"; else no "zele $kind: zele login (setup.md 8)"; fi
-  done
+  n="$(t 20 zele whoami 2>/dev/null | grep -c 'status: Authenticated')"
+  if [ "${n:-0}" -gt 0 ]; then ok "zele: $n account(s) signed in"; else no "zele: no account signed in: zele login (setup.md 8)"; fi
 else
   no "zele: npm install -g zele@0.10.0"
 fi
-if key zele-naver-imap; then ok "Naver IMAP app password copy (Keychain zele-naver-imap)"; else no "Naver IMAP: Keychain service zele-naver-imap"; fi
 
 # Apple apps (Reminders, Calendar, Notes, Contacts) and apple-watch
 for a in Reminders Calendar Notes Contacts; do

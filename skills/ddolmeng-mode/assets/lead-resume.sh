@@ -19,7 +19,7 @@ LEAD_CWD="${LEAD_CWD:-$(cfg leadCwd)}"
 LEAD_CWD="${LEAD_CWD:-$HOME}"
 LEAD_CWD="${LEAD_CWD/#\~/$HOME}"
 CMD="${LEAD_CMD:-cd $LEAD_CWD && omo --session $LEAD_SESSION}"
-MSG="${LEAD_MSG:-맥 재시작(로그인) 후 자동으로 복귀했어. 모니터(ddolmeng watch, dead-panes, guard, freshness, 카톡 거름망, apple-watch, inbound discord)가 하나씩만 도는지, 디스코드 게이트웨이가 살아 있는지 점검하고 안 돌면 다시 띄워줘. 레인 복귀는 네가 판단해.}"
+MSG="${LEAD_MSG:-You were resumed automatically after a restart (login). Check that each monitor (ddolmeng watch, dead-panes, guard, freshness, the KakaoTalk filter, apple-watch, inbound discord) runs exactly once and that the Discord gateway is alive; start any that are missing. Whether to resume lanes is your call.}"
 THREAD="${NOTIFY_THREAD-$(cfg resumeThread)}"
 LOG="${LOG:-$HOME/.ddolmeng/state/lead-resume.log}"
 WAIT_SERVER_S="${WAIT_SERVER_S:-300}"
@@ -51,7 +51,7 @@ for _ in $(seq 1 "$WAIT_SERVER_S"); do
 done
 if [ -z "$ok" ]; then
   log "herdr server not reachable after ${WAIT_SERVER_S}s, abort"
-  say "형 재시작 후 herdr 서버가 안 떠서 똘멩이를 못 띄웠어요ㅠ 터미널에서 herdr 치고 저를 띄워 주세요 (omo --session $LEAD_SESSION)"
+  say "After the restart the herdr server did not come up, so the Ddolmeng could not start. Run herdr in a terminal and start it (omo --session $LEAD_SESSION)."
   exit 1
 fi
 
@@ -63,7 +63,7 @@ for _ in $(seq 1 "$WAIT_PANE_S"); do
 done
 if [ -z "$ok" ]; then
   log "lead pane $PANE missing, abort"
-  say "형 재시작 후 herdr는 떴는데 제 창($PANE)이 안 돌아왔어요ㅠ 터미널에서 herdr 치고 저를 띄워 주세요 (omo --session $LEAD_SESSION)"
+  say "After the restart herdr is up but the lead pane ($PANE) did not come back. Run herdr in a terminal and start the Ddolmeng (omo --session $LEAD_SESSION)."
   exit 1
 fi
 
@@ -80,7 +80,7 @@ sleep 3
 log "resume lead in $PANE: $CMD"
 if ! herdr pane run "$PANE" "$CMD"; then
   log "pane run failed"
-  say "형 재시작 후 똘멩이 띄우는 명령이 실패했어요ㅠ 터미널에서 herdr 치고 저를 띄워 주세요 (omo --session $LEAD_SESSION)"
+  say "After the restart the command that starts the Ddolmeng failed. Run herdr in a terminal and start it (omo --session $LEAD_SESSION)."
   exit 1
 fi
 
@@ -96,7 +96,7 @@ done
 if [ -z "$ready" ]; then
   if ! omo_in_pane; then
     log "omo did not start in $PANE"
-    say "형 재시작 후 똘멩이가 안 떴어요ㅠ 터미널에서 herdr 치고 확인해 주세요 (omo --session $LEAD_SESSION)"
+    say "After the restart the Ddolmeng did not start. Run herdr in a terminal and check (omo --session $LEAD_SESSION)."
     exit 1
   fi
   log "agent status not idle after ${WAIT_READY_S}s, sending anyway"
@@ -105,5 +105,5 @@ sleep 2
 
 log "send check request"
 herdr pane run "$PANE" "$MSG" || log "send failed"
-say "형 맥 재시작 후 똘멩이 자동으로 다시 띄웠어요. 모니터랑 게이트웨이 점검 시켰어요"
+say "The Ddolmeng is back after the restart and is checking its monitors and the gateway."
 log "done"

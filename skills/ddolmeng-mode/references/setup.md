@@ -45,7 +45,7 @@ Verify: from inside herdr, `~/.ddolmeng/permcheck.sh --request` raises the promp
 ## 3. omo and the global git rules
 
 - Installs: omo (`curl -fsSL https://get.omo.dev/install.sh | bash`), the global `~/.omo/agent/AGENTS.md` (from `assets/omo-AGENTS.md`), the gitleaks `pre-push` hook in `~/.config/git/hooks` with `core.hooksPath`, and git defaults (`init.defaultBranch main`, `push.autoSetupRemote`, `pull.ff only`, the commit identity).
-- **owner** Sign omo in to the model providers (`omo`, then its login flow); `gh auth login` as floweredao was done in section 0.
+- **owner** Sign omo in to the model providers (`omo`, then its login flow); `gh auth login` was done in section 0.
 - Verify: `omo --version`, `gh auth status`, `gitleaks version`, `git config --global core.hooksPath`.
 
 `AGENTS.md` is the owner's standing GitHub workflow for every repo: an issue first, a `<type>/<issue>-<slug>` branch, commits pushed as they are verified, a PR with `Fixes #N` and evidence, a merge commit by the agent once checks are green, follow-ups as new issues, no force-push or `--no-verify`. `pre-push` scans the pushed range with gitleaks and stops the push on a finding; `_chain` (linked under every other hook name) still runs each repo's own `.git/hooks/<name>`. A repo with its own local `core.hooksPath` (husky, lefthook) skips the global scan.
@@ -124,7 +124,7 @@ A scheduled job that prepares a post early must still post at its slot time: end
 ## 6. Voice transcription
 
 - Installs: `~/.ddolmeng/soniox-stt.ts`, wired as `hooks.transcribe` in `config.example.json`. `ddolmeng inbound discord` turns voice notes into `[voice] ...` with it, and `ddolmeng transcribe <audio-file>` prints a transcript.
-- **owner** The Soniox API key in the Keychain: `security add-generic-password -s soniox-api-key -a ddolmeng -w` (prompts for the value).
+- **owner** The Soniox API key: either `SONIOX_API_KEY` in the environment of whatever runs the hook, or the Keychain item `security add-generic-password -s soniox-api-key -a ddolmeng -w` (prompts for the value). `SONIOX_KEYCHAIN_SERVICE` / `SONIOX_KEYCHAIN_ACCOUNT` pick another item.
 - Verify: `security find-generic-password -s soniox-api-key -a ddolmeng >/dev/null && echo ok`, then `ddolmeng transcribe <a short voice file>`.
 
 ## 7. KakaoTalk
@@ -132,13 +132,13 @@ A scheduled job that prepares a post early must still post at its slot time: end
 Details: `references/kakao.md`.
 
 - Installs: lazykatok from the fork `github.com/floweredao/lazykatok` (main, it carries the send fixes), built with `cargo build --release` in `~/src/lazykatok`, run through the `~/.local/bin/lazykatok` wrapper; `~/.ddolmeng/kakao-filter.config.json`; the filter and sender are `ddolmeng kakao-filter` and `ddolmeng kakao-send`.
-- **owner** KakaoTalk desktop installed and logged in (keep it in Login Items). The Jev classifier key in the Keychain, service `com.speech2text.credentials`, account `jev` (`security add-generic-password -s com.speech2text.credentials -a jev -w`); allow the first access once. The item name comes from the owner's Speech2Text app, which is not needed for this. Accessibility and Automation for herdr (section 2).
-- Verify: `lazykatok sync --source macos`, then one `ddolmeng kakao-send --chat <나와의 채팅 id> --text test` and see it in `lazykatok transcript`.
+- **owner** KakaoTalk desktop installed and logged in (keep it in Login Items). The Jev classifier key: `DDOLMENG_JEV_API_KEY`, or the Keychain item named by `keychain_service` / `keychain_account` in `~/.ddolmeng/kakao-filter.config.json` (default `jev-api-key` / `ddolmeng`: `security add-generic-password -s jev-api-key -a ddolmeng -w`); allow the first access once. Fill the filter config with your own ids (`self_chat_ids`, `bot_sender_ids`, `owner_sender_ids`), `owner_name` and `business_keywords` (`references/kakao.md`). Accessibility and Automation for herdr (section 2).
+- Verify: `lazykatok sync --source macos`, then one `ddolmeng kakao-send --chat <your self-chat id> --text test` and see it in `lazykatok transcript`.
 
 ## 8. Mail (zele)
 
 - Installs: zele (`npm install -g zele@0.10.0`). Read-only by default: never `mail send`, `trash`, `archive`, `spam`, `mark` or `star` unless asked.
-- **owner** Gmail: `zele login --method google`, open the printed URL in the browser and approve. Naver: IMAP on (mail.naver.com > 환경설정 > POP3/IMAP; Naver turns it off after 90 unused days), an app password named "zele" from nid.naver.com > 보안설정 > 2단계 인증 > 애플리케이션 비밀번호, then `zele login imap --email <id>@naver.com --imap-user <id> --imap-host imap.naver.com --imap-port 993 --password "$(security find-generic-password -s zele-naver-imap -w)"` with a copy of the app password in Keychain service `zele-naver-imap`.
+- **owner** Gmail: `zele login --method google`, open the printed URL in the browser and approve. Any IMAP provider: turn IMAP on in its web settings, create an app password if it uses 2-step sign-in, keep a copy in a Keychain item of your choice, then `zele login imap --email <address> --imap-user <user> --imap-host <imap host> --imap-port 993 --password "$(security find-generic-password -s <keychain item> -w)"`.
 - Verify: `zele whoami` shows both accounts `Authenticated`; `zele mail list --account <address> --limit 5`.
 
 ## 9. Apple apps (Reminders, Calendar, Notes, Contacts)
@@ -162,7 +162,7 @@ From here on every tool is optional. `install.sh` asks yes/no for each one befor
 ## 11. Browser (Aside, optional)
 
 - Installs: the Aside CLI (`curl -fsSL https://releases.aside.com/install.sh | bash`, update with `aside update`) and the `aside` MCP server in `mcp.json` (`aside mcp`), which gives every new session `mcp_aside_repl`, `mcp_aside_exec`, `mcp_aside_browser_profiles` and `mcp_aside_memory_search`.
-- **owner** Install Aside.app, sign in, keep it in Login Items, and sign the CLI in (`aside login`, confirm the code in Settings > Account > Devices). Profiles: the default profile is shinjoolife (`u0`); add the floweredao profile in Aside when lanes need that account, and pick it with `--profile <id>` (ids from `aside host profiles`). Passkeys, 2FA and password prompts are the owner's to answer on screen; never type them into chat or logs.
+- **owner** Install Aside.app, sign in, keep it in Login Items, and sign the CLI in (`aside login`, confirm the code in Settings > Account > Devices). Profiles: lanes use the default profile; add another profile in Aside when lanes need a second account, and pick it with `--profile <id>` (ids from `aside host profiles`). Passkeys, 2FA and password prompts are the owner's to answer on screen; never type them into chat or logs.
 - Verify: `aside account status` shows `signed in`; `aside host profiles` lists the profiles; `aside repl "console.log(1)"`.
 
 ## 12. Computer use (optional)
@@ -203,10 +203,10 @@ No value is ever written into the config, the repo, a log or a message. Where ea
 | What | Where (name) | Used by |
 |---|---|---|
 | Discord bot token | env `DDOLMENG_DISCORD_TOKEN`, else agent-messenger's `~/.config/agent-messenger/discordbot-credentials.json` | `ddolmeng inbound/send/thread/react discord` |
-| Soniox speech-to-text key | Keychain service `soniox-api-key`, account `ddolmeng` | `~/.ddolmeng/soniox-stt.ts` (`hooks.transcribe`) |
-| KakaoTalk classifier key (Jev) | Keychain service `com.speech2text.credentials`, account `jev` | `ddolmeng kakao-filter` |
+| Soniox speech-to-text key | env `SONIOX_API_KEY`, else Keychain service `soniox-api-key`, account `ddolmeng` (`SONIOX_KEYCHAIN_SERVICE` / `SONIOX_KEYCHAIN_ACCOUNT`) | `~/.ddolmeng/soniox-stt.ts` (`hooks.transcribe`) |
+| KakaoTalk classifier key (Jev) | env `DDOLMENG_JEV_API_KEY`, else Keychain `keychain_service` / `keychain_account` from the filter config (default `jev-api-key` / `ddolmeng`) | `ddolmeng kakao-filter` |
 | Gmail | zele's own OAuth store (`zele login --method google`) | mail lookups |
-| Naver mail | zele's store (IMAP app password named "zele"); copy in Keychain service `zele-naver-imap` | mail lookups |
+| IMAP mail | zele's store (an app password); optional copy in a Keychain item you name | mail lookups |
 | Cloudflare | Keychain service `ddolmeng-cloudflare`, accounts `api-token`, `account-id` | wrangler |
 | GitHub | gh's keyring (`gh auth login`) | every repo, Done signals |
 | Aside, instabox, Tailscale, omo providers | each tool's own login store | sections 3, 11, 14, 15 |
