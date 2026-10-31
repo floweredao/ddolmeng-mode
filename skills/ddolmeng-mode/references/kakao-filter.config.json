@@ -1,6 +1,11 @@
 {
   "delegated_chats": [],
   "priority_chats": [],
-  "bot_sender_ids": ["447234131"],
-  "owner_sender_ids": ["119968576"]
+  "self_chat_ids": [],
+  "bot_sender_ids": [],
+  "owner_sender_ids": [],
+  "owner_name": "",
+  "business_keywords": [],
+  "keychain_service": "jev-api-key",
+  "keychain_account": "ddolmeng"
 }

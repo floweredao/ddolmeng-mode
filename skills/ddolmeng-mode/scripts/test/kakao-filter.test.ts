@@ -132,14 +132,16 @@ function scenario(name: string, body: (f: Fixture) => Promise<unknown>, mode: Re
 
 // Given synthetic events; when the real stdin CLI exits; then exact routing and durable receipts.
 const basic: readonly { name: string; lines: readonly unknown[]; config?: unknown; raw?: string; expected: readonly string[] }[] = [
-  { name: "self-human", lines: [event("ㅎㅎ", { chat_id: "483246724405028" })], config: { bot_sender_ids: ["bot"] }, expected: ["owner_self_dm"] },
-  { name: "self-bot-echo", lines: [event("네 형", { chat_id: "483246724405028", sender_id: "bot" })], config: { bot_sender_ids: ["bot"] }, expected: [] },
+  { name: "self-human", lines: [event("ㅎㅎ", { chat_id: "self" })], config: { bot_sender_ids: ["bot"], self_chat_ids: ["self"] }, expected: ["owner_self_dm"] },
+  { name: "self-bot-echo", lines: [event("네", { chat_id: "self", sender_id: "bot" })], config: { bot_sender_ids: ["bot"], self_chat_ids: ["self"] }, expected: [] },
+  { name: "self-unconfigured", lines: [event("ㅎㅎ", { chat_id: "self" })], expected: [] },
   { name: "name", lines: [event("똘멩이 이것 확인해줘")], expected: ["assistant_named"] },
   { name: "name-vocative", lines: [event("똘멩아"), event("똘멩어")], expected: ["assistant_named", "assistant_named"] },
   { name: "urgent", lines: [event("가족이 쓰러졌어요")], expected: ["urgent_action"] },
   { name: "payment-action", lines: [event("입금 부탁해요")], expected: ["urgent_action"] },
   { name: "appointment", lines: [event("예약 시간 변경 부탁해요")], expected: ["urgent_action"] },
-  { name: "work", lines: [event("납품 확인", { chat_name: "친절정육점 업무" })], expected: ["business_context"] },
+  { name: "work", lines: [event("납품 확인", { chat_name: "AcmeShop 업무" })], config: { business_keywords: ["Acme Shop"] }, expected: ["business_context"] },
+  { name: "work-unconfigured", lines: [event("납품 확인", { chat_name: "AcmeShop 업무" })], expected: [] },
   { name: "delegated", lines: [event("수요일 가능합니다")], config: { delegated_chats: ["group"] }, expected: ["delegated_room"] },
   { name: "direct", lines: [event("내일 오세요", { chat_type: "direct" })], expected: ["human_direct_message"] },
   { name: "quiet", lines: [event("ㅋㅋㅋㅋ"), event("(광고) 이번 주 할인"), event("입금 1000원", { sender_nickname: "카카오뱅크" })], expected: [] },
@@ -169,6 +171,13 @@ scenario("photo-after-bot", async f => {
 scenario("model-quiet", async f => {
   await f.invoke([event("새 영화 이야기 해보자")], []);
   expect(f.requests).toHaveLength(1);
+});
+scenario("owner-name-in-policy", async f => {
+  await f.invoke([event("새 영화 이야기 해보자")], [], { config: { owner_name: "Alex" } });
+  await f.invoke([event("새 영화 이야기 해보자")], []);
+  const policies = f.requests.map(r => JSON.stringify(r));
+  expect(policies[0]).toContain("Owner is Alex.");
+  expect(policies[1]).not.toContain("Owner is");
 });
 scenario("model-wake", async f => {
   await f.invoke([event("그 자료 검토 가능할까요")], ["jev:called,addressed,continuation,responsibility"]);
@@ -211,8 +220,9 @@ scenario("fast-lane-backpressure", async f => {
   // Hold both model responses until the backpressure and self-chat outputs arrive.
   // Unlike racing short timeouts, this proves rules do not wait behind the model.
   const early: string[] = [];
-  await f.invoke([event("하나"), event("둘"), event("셋"), event("ㅎㅎ", { chat_id: "483246724405028" })],
+  await f.invoke([event("하나"), event("둘"), event("셋"), event("ㅎㅎ", { chat_id: "self" })],
     ["model_backpressure", "owner_self_dm", "jev_http_503", "jev_http_503"], {
+      config: { self_chat_ids: ["self"] },
       onWake(wake) {
         if (early.length < 2) {
           early.push(wake.reason);
