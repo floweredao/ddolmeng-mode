@@ -20,6 +20,17 @@ gh repo clone floweredao/ddolmeng-mode ~/.ddolmeng/src && bash ~/.ddolmeng/src/i
 
 그다음 herdr 안에서 에이전트를 열고 "Ddolmeng mode"라고 말하면 됩니다.
 
+## 빠른 시작
+
+1. 위 설치 명령을 돌립니다. 예시 설정이 `~/.ddolmeng/config.json`으로 복사되고, 아래 단계는 모두 그 파일을 고치는 일입니다.
+2. Ddolmeng이 살 herdr pane에서 에이전트를 띄우고, 그 pane에서 `herdr pane current`가 출력하는 값을 `leadPane`에 적습니다. 레인 보고가 그 pane으로 옵니다.
+3. 봇 토큰은 환경변수로 줍니다. `DDOLMENG_DISCORD_TOKEN`, `DDOLMENG_TELEGRAM_TOKEN`, `DDOLMENG_SLACK_TOKEN` 중 하나입니다. 디스코드라면 `discord` 블록(`ownerId`, `guildId`, `dmChannelId`, 기본값은 모두 빈 값)도 채우고 봇의 Message Content 인텐트를 켭니다.
+4. `defaultCwd`에 레인이 작업할 저장소를, `hooks.threadReply`에 메신저 CLI를 argv 목록으로 적습니다. 그러면 레인이 스스로 진행 상황을 올립니다.
+5. 에이전트에게 "Ddolmeng mode"라고 말합니다. 자기를 뭐라고 부를지 묻고, 봇으로 인사한 뒤 모니터를 켭니다.
+6. 봇에게 작은 일을 하나 시켜 보세요. `ddolmeng can-launch`는 새 레인을 띄울 여유가 있는지, `ddolmeng sync`는 지금 추적 중인 레인을 알려줍니다.
+
+도구를 하나씩, 단계마다 확인 명령까지 적은 긴 설명은 [`references/setup.md`](skills/ddolmeng-mode/references/setup.md)에 있습니다.
+
 ## 필요한 것
 
 - [bun](https://bun.sh) 1.3 이상, git
@@ -58,6 +69,10 @@ Ddolmeng은 사용자의 말투를 따라갑니다. 짧고 편하게, 소문자�
 | `hooks.threadReply`, `hooks.threadDone` | 메신저 CLI를 `{thread}`, `{text}`가 들어간 argv 목록으로. 레인 진행 상황을 올리고 완료 표시를 할 때 씁니다. |
 
 나머지(시간, 임계값, heavy 슬롯 수)는 기본값으로 충분합니다. 전체 표는 [`references/scripts.md`](skills/ddolmeng-mode/references/scripts.md)에 있습니다. `DDOLMENG_CONFIG`, `DDOLMENG_STATE_DIR`, `DDOLMENG_LEAD_PANE` 환경변수를 주면 파일 값 대신 그 값을 씁니다.
+
+비밀 값과 기계마다 다른 값은 설정 파일에 넣지 않습니다. 환경변수로, macOS라면 Keychain 항목 이름으로 전달합니다. `DDOLMENG_DISCORD_TOKEN`, `DDOLMENG_TELEGRAM_TOKEN`, `DDOLMENG_SLACK_TOKEN`(사용자 토큰이면 `DDOLMENG_SLACK_COOKIE`도), 음성 메모용 `SONIOX_API_KEY`, 카카오톡 거름망용 `DDOLMENG_JEV_API_KEY`, 그리고 git에 커밋 신원이 아직 없을 때 설치 스크립트가 넣어 줄 `DDOLMENG_GIT_NAME` / `DDOLMENG_GIT_EMAIL`입니다.
+
+카카오톡 거름망은 `~/.ddolmeng/kakao-filter.config.json`을 따로 씁니다. 여기도 모든 항목이 선택입니다. 나와의 채팅 id, 봇이 쓰는 발신자 id, 내 발신자 id, 위임한 방과 우선 방, 내 이름, 사업체 키워드, 분류기 키가 들어 있는 Keychain 항목입니다. 표는 [`references/kakao.md`](skills/ddolmeng-mode/references/kakao.md)에 있습니다.
 
 ## 온보딩
 
@@ -148,9 +163,24 @@ CLI에는 Ddolmeng에게 필요한 메신저 기능도 들어 있습니다. `scr
 
 토큰은 `DDOLMENG_SLACK_TOKEN`(사용자 토큰이면 `DDOLMENG_SLACK_COOKIE`도), `DDOLMENG_TELEGRAM_TOKEN`, `DDOLMENG_DISCORD_TOKEN`에서 읽습니다.
 
+## 문제가 생기면
+
+| 증상 | 이유와 조치 |
+|---|---|
+| `ddolmeng: command not found` | `bun link`가 PATH에 닿지 않았습니다. `skills/ddolmeng-mode/scripts`에서 `bun link`를 돌리고 `~/.bun/bin`을 PATH에 넣으세요. |
+| 에이전트가 스킬을 모릅니다 | 다른 폴더에서 스킬을 읽는 에이전트입니다. `SKILLS_DIR=<그 폴더>`로 설치를 다시 돌리세요. |
+| `install.sh`가 "Still to do" 줄로 끝납니다 | 각 줄은 설치가 대신 못 한 일입니다. 처리한 뒤 다시 돌리면 됩니다. 기존 파일을 덮거나 돌고 있는 서비스를 다시 띄우지 않습니다. |
+| `ddolmeng sync`가 pane을 못 찾습니다 | 다른 herdr 서버와 이야기하고 있습니다. `herdr status server`와, 설정했다면 `HERDR_SOCKET_PATH`를 확인하세요. |
+| 디스코드 inbound가 4014로 끊깁니다 | Message Content 인텐트가 꺼져 있습니다. Developer Portal의 Bot 화면에서 켜세요. |
+| 봇이 아무 말도 안 합니다 | 환경변수에 토큰이 없거나 `ownerId` / `dmChannelId`가 아직 빈 값입니다. |
+| 레인이 안 닫힙니다 | `Done =` 신호를 증명할 수 없는 상태입니다. `ddolmeng watch`가 거절 이유를 출력하니 신호를 하나씩 직접 돌려 보세요. |
+| 음성 메모가 `[voice]`로만 옵니다 | 음성 인식 키가 없습니다. `SONIOX_API_KEY`를 주거나 Keychain 항목 `soniox-api-key` / `ddolmeng`을 만드세요. |
+| 카카오톡 거름망이 전부 깨웁니다 | 분류를 못 하면 일을 흘리기보다 깨우도록 되어 있습니다. 분류기 키(`DDOLMENG_JEV_API_KEY`, 또는 `kakao-filter.config.json`에 적은 Keychain 항목)를 확인하세요. |
+| 거름망이 기대한 걸 안 깨웁니다 | 거름망 설정은 기본이 빈 값입니다. `self_chat_ids`, `bot_sender_ids`, `owner_sender_ids`를 내 id로 채우세요. |
+
 ## 테스트
 
-CI는 없습니다. 테스트는 로컬에서 돌립니다.
+CI가 모든 PR과 `main` push에서 테스트, 타입 검사, 그리고 함께 배포되는 셸 스크립트의 문법 검사를 돌립니다([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). 로컬에서는 이렇게 돌립니다.
 
 ```sh
 cd skills/ddolmeng-mode/scripts
@@ -160,6 +190,10 @@ bunx tsc --noEmit  # 타입 검사
 ```
 
 실제 pane이나 저장소, GitHub는 건드리지 않아요.
+
+## 기여
+
+이슈를 먼저 열고, `<type>/<issue>-<slug>` 브랜치를 만들고, 돌린 명령과 그 출력을 담은 PR을 올리면 됩니다. 자세한 내용은 [CONTRIBUTING.md](CONTRIBUTING.md)에 있습니다.
 
 ## 라이선스
 

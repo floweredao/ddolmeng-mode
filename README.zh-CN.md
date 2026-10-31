@@ -20,6 +20,17 @@ gh repo clone floweredao/ddolmeng-mode ~/.ddolmeng/src && bash ~/.ddolmeng/src/i
 
 然后在 herdr 里打开智能体，说一句 "Ddolmeng mode" 就行。
 
+## 快速开始
+
+1. 先跑上面的安装命令。它会把示例配置复制到 `~/.ddolmeng/config.json`，下面每一步都是在改这个文件。
+2. 在 Ddolmeng 要待的那个 herdr pane 里启动智能体，把该 pane 中 `herdr pane current` 输出的值写进 `leadPane`。各条 lane 的汇报会发到这个 pane。
+3. 机器人的令牌用环境变量给：`DDOLMENG_DISCORD_TOKEN`、`DDOLMENG_TELEGRAM_TOKEN` 或 `DDOLMENG_SLACK_TOKEN`。用 Discord 的话还要填 `discord` 块(`ownerId`、`guildId`、`dmChannelId`，默认都是空)，并打开机器人的 Message Content intent。
+4. 把 `defaultCwd` 设成 lane 要改的仓库，把 `hooks.threadReply` 写成你的消息 CLI 的 argv 列表，这样 lane 才能自己发进度。
+5. 对智能体说 "Ddolmeng mode"。它会问自己该叫什么，通过机器人打招呼，然后布好各个监控。
+6. 给机器人派一件小事试试。`ddolmeng can-launch` 告诉你主机还有没有空间开新 lane，`ddolmeng sync` 列出它正在跟踪的 lane。
+
+按工具逐个来、每步都带验证命令的长版本在 [`references/setup.md`](skills/ddolmeng-mode/references/setup.md)。
+
 ## 依赖
 
 - [bun](https://bun.sh) 1.3 或更新版本，以及 git
@@ -58,6 +69,10 @@ Ddolmeng 会跟着你的说话方式走。你写得简短、随意、用小写�
 | `hooks.threadReply`, `hooks.threadDone` | 你的消息 CLI,写成含 `{thread}` 和 `{text}` 的 argv 列表，用来发布 lane 进度和标记完成 |
 
 其余项(时间、阈值、heavy 槽位数)用默认值就够了。完整表格见 [`references/scripts.md`](skills/ddolmeng-mode/references/scripts.md)。环境变量 `DDOLMENG_CONFIG`、`DDOLMENG_STATE_DIR`、`DDOLMENG_LEAD_PANE` 优先于配置文件。
+
+密钥和每台机器不同的值都不写进配置文件，而是通过环境变量，或者在 macOS 上按名字从 Keychain 取：`DDOLMENG_DISCORD_TOKEN`、`DDOLMENG_TELEGRAM_TOKEN`、`DDOLMENG_SLACK_TOKEN`(用户令牌还要 `DDOLMENG_SLACK_COOKIE`)、语音备注用的 `SONIOX_API_KEY`、KakaoTalk 过滤器用的 `DDOLMENG_JEV_API_KEY`，以及 git 还没有提交身份时让安装脚本写入的 `DDOLMENG_GIT_NAME` / `DDOLMENG_GIT_EMAIL`。
+
+KakaoTalk 过滤器另有一个文件 `~/.ddolmeng/kakao-filter.config.json`，每一项同样都可以省略：你自己的 "和自己的聊天" id、机器人发消息用的 sender id、你自己的 sender id、委托的房间和优先房间、你的名字、业务关键词，以及存放分类器密钥的 Keychain 项。表格见 [`references/kakao.md`](skills/ddolmeng-mode/references/kakao.md)。
 
 ## 初次了解(Onboarding)
 
@@ -148,9 +163,24 @@ Ddolmeng 在 Slack 上发的每条消息，不管是哪个函数发出的，都�
 
 令牌从 `DDOLMENG_SLACK_TOKEN`(用户令牌还需要 `DDOLMENG_SLACK_COOKIE`)、`DDOLMENG_TELEGRAM_TOKEN` 和 `DDOLMENG_DISCORD_TOKEN` 读取。
 
+## 排查
+
+| 现象 | 原因和处理 |
+|---|---|
+| `ddolmeng: command not found` | `bun link` 没进到你的 PATH。在 `skills/ddolmeng-mode/scripts` 里跑 `bun link`，并把 `~/.bun/bin` 加入 PATH。 |
+| 智能体不认识这个技能 | 它从别的目录加载技能。带上 `SKILLS_DIR=<那个目录>` 重新安装。 |
+| `install.sh` 以 "Still to do" 几行结束 | 每一行都是它没法替你做的事。做完再跑一次即可；它不会覆盖已有文件，也不会重启正在运行的服务。 |
+| `ddolmeng sync` 找不到 pane | 它在跟另一个 herdr 服务器说话。检查 `herdr status server`，以及你设过的 `HERDR_SOCKET_PATH`。 |
+| Discord inbound 以 4014 断开 | Message Content intent 没打开。到 Developer Portal 的 Bot 页面打开它。 |
+| 机器人一句话都不回 | 环境变量里没有令牌，或者 `ownerId` / `dmChannelId` 还是空的。 |
+| lane 一直不关闭 | 它的 `Done =` 信号无法被证明。`ddolmeng watch` 会打印拒绝的原因，把每个信号手动跑一遍就知道是哪一个。 |
+| 语音备注只有 `[voice]` | 没有语音识别密钥。设置 `SONIOX_API_KEY`，或建立 Keychain 项 `soniox-api-key` / `ddolmeng`。 |
+| KakaoTalk 过滤器什么都叫醒 | 分不出来时它宁可叫醒也不丢活。检查分类器密钥(`DDOLMENG_JEV_API_KEY`，或 `kakao-filter.config.json` 里写的 Keychain 项)。 |
+| 该叫醒的它不叫 | 过滤器配置默认是空的。把 `self_chat_ids`、`bot_sender_ids`、`owner_sender_ids` 填成你自己的 id。 |
+
 ## 测试
 
-没有 CI,测试在本地运行:
+每个 pull request 和每次推送到 `main` 都会跑 CI：测试、类型检查，以及随仓库发布的 shell 脚本的语法检查([`.github/workflows/ci.yml`](.github/workflows/ci.yml))。本地同样这么跑:
 
 ```sh
 cd skills/ddolmeng-mode/scripts
@@ -160,6 +190,10 @@ bunx tsc --noEmit  # 类型检查
 ```
 
 测试不会碰真实的 pane、仓库或 GitHub。
+
+## 参与开发
+
+先开 issue，再切 `<type>/<issue>-<slug>` 分支，然后提交一个写清你跑过的命令和输出的 PR。细节见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 许可证
 

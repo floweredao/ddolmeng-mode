@@ -20,6 +20,17 @@ This clones the repo to `~/.ddolmeng/src`, links the skill into `~/.agents/skill
 
 Then open your agent inside herdr and say "Ddolmeng mode".
 
+## Quick start
+
+1. Run the install above. It writes `~/.ddolmeng/config.json` from the example, and every step below edits that file.
+2. Start your agent in the herdr pane the Ddolmeng will live in, and set `leadPane` to what `herdr pane current` prints there. Lane reports come back to that pane.
+3. Give the bot its token through the environment: `DDOLMENG_DISCORD_TOKEN`, `DDOLMENG_TELEGRAM_TOKEN` or `DDOLMENG_SLACK_TOKEN`. On Discord, also fill the `discord` block (`ownerId`, `guildId`, `dmChannelId`, all empty by default) and turn on your bot's Message Content intent.
+4. Set `defaultCwd` to the repo lanes should work in, and `hooks.threadReply` to your messenger CLI as an argv list, so a lane can post its own progress.
+5. Tell the agent "Ddolmeng mode". It asks what to call itself, greets you through the bot, and arms its monitors.
+6. Message the bot and ask for something small. `ddolmeng can-launch` says whether the host has room for a lane, and `ddolmeng sync` shows what it is tracking.
+
+The long form, tool by tool with a verify command for each, is in [`references/setup.md`](skills/ddolmeng-mode/references/setup.md).
+
 ## Requirements
 
 - [bun](https://bun.sh) 1.3 or newer, and git
@@ -58,6 +69,10 @@ Everything lives in `~/.ddolmeng/config.json`, and every field is optional. The 
 | `hooks.threadReply`, `hooks.threadDone` | your messenger CLI, as argv lists with `{thread}` and `{text}`, so lanes can post progress and be marked done |
 
 The rest (timings, thresholds, heavy-slot count) has sensible defaults. The full table is in [`references/scripts.md`](skills/ddolmeng-mode/references/scripts.md). `DDOLMENG_CONFIG`, `DDOLMENG_STATE_DIR` and `DDOLMENG_LEAD_PANE` override the file.
+
+Nothing secret and nothing specific to one machine goes in the config file. Those come from the environment, or on macOS from the Keychain by name: `DDOLMENG_DISCORD_TOKEN`, `DDOLMENG_TELEGRAM_TOKEN`, `DDOLMENG_SLACK_TOKEN` (with `DDOLMENG_SLACK_COOKIE` for a user token), `SONIOX_API_KEY` for voice notes, `DDOLMENG_JEV_API_KEY` for the KakaoTalk filter, and `DDOLMENG_GIT_NAME` / `DDOLMENG_GIT_EMAIL` if you want the installer to set a commit identity when git has none.
+
+The KakaoTalk filter keeps its own file, `~/.ddolmeng/kakao-filter.config.json`, also optional in every key: your self-chat ids, the sender ids the bot posts as, your own sender ids, delegated and priority rooms, your name, your business keywords, and which Keychain item holds the classifier key. The table is in [`references/kakao.md`](skills/ddolmeng-mode/references/kakao.md).
 
 ## Onboarding
 
@@ -148,9 +163,24 @@ Every message the Ddolmeng posts on Slack records its thread, whichever helper s
 
 Tokens come from `DDOLMENG_SLACK_TOKEN` (with `DDOLMENG_SLACK_COOKIE` for a user token), `DDOLMENG_TELEGRAM_TOKEN` and `DDOLMENG_DISCORD_TOKEN`.
 
+## Troubleshooting
+
+| What you see | Why, and what to do |
+|---|---|
+| `ddolmeng: command not found` | `bun link` did not reach your PATH. Run `bun link` in `skills/ddolmeng-mode/scripts` and put `~/.bun/bin` on PATH. |
+| Your agent does not know the skill | It loads skills from another folder. Rerun the install with `SKILLS_DIR=<that folder>`. |
+| `install.sh` ends with "Still to do" lines | Each line is a step it could not take for you. Do them and run it again; it never overwrites a file or restarts a running service. |
+| `ddolmeng sync` finds no panes | It is talking to a different herdr server. Check `herdr status server`, and `HERDR_SOCKET_PATH` if you set it. |
+| Discord inbound stops with a 4014 close | The Message Content intent is off. Turn it on in the Developer Portal, under Bot. |
+| The bot stays silent | No token in the environment, or `ownerId` / `dmChannelId` are still empty. |
+| A lane never closes | Its `Done =` signals cannot be proved. `ddolmeng watch` prints the refusal; run each signal by hand to see which one fails. |
+| Voice notes arrive as `[voice]` with no text | No speech-to-text key. Set `SONIOX_API_KEY`, or add the Keychain item `soniox-api-key` / `ddolmeng`. |
+| The KakaoTalk filter wakes on everything | It wakes rather than drop work it cannot classify. Check the classifier key (`DDOLMENG_JEV_API_KEY`, or the Keychain item named in `kakao-filter.config.json`). |
+| It wakes on nothing you expect | The filter config is empty by design. Fill `self_chat_ids`, `bot_sender_ids` and `owner_sender_ids` with your own ids. |
+
 ## Tests
 
-There's no CI. Run the tests locally:
+CI runs on every pull request and every push to `main`: the test suite, the typecheck, and a syntax check of the shipped shell scripts ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). The same thing locally:
 
 ```sh
 cd skills/ddolmeng-mode/scripts
@@ -160,6 +190,10 @@ bunx tsc --noEmit  # typecheck
 ```
 
 The tests never touch a real pane, repo or GitHub.
+
+## Contributing
+
+Issue first, then a `<type>/<issue>-<slug>` branch, then a PR with the commands you ran and what they printed. The details are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
