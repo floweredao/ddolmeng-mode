@@ -26,9 +26,11 @@ export const validateLaunch = async (deps: FlowDeps, input: LaunchInput): Promis
   if (errors.length) throw new LaunchError(`Done line is not checkable: ${errors.join("; ")}`);
 };
 
+const FOOTER_HEAD = "## Lane footer (written by ddolmeng launch)";
+
 export const footer = (lane: Lane, leadPane: string): string => [
   "",
-  "## Lane footer (written by ddolmeng launch)",
+  FOOTER_HEAD,
   `- Key: ${lane.key}. Work thread: ${lane.thread}.`,
   `- Done = ${lane.done}. The lane closes only when every signal reads back live.`,
   `- Report to the lead at each milestone: [REPORT] ${lane.key} | <milestone|blocker|question|done> | <what, with links>, sent to pane ${leadPane || "(lead pane)"} as an argv array, never a shell string.`,
@@ -36,6 +38,23 @@ export const footer = (lane: Lane, leadPane: string): string => [
   `- When done: ddolmeng claim-done ${lane.key} --evidence "<merge SHA, closed issue, version>". See references/done-protocol.md.`,
   "",
 ].join("\n");
+
+// A brief launched again (a relaunch after STARTUP_ERROR, or the same job under a new key) already carries
+// a footer; two footers give the agent two keys and two Done lines. Only the footer's own heading and its
+// "- " lines are dropped, so text added to the brief after the old footer stays.
+export const withoutFooter = (brief: string): string => {
+  const out: string[] = [];
+  const lines = brief.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i] !== FOOTER_HEAD) {
+      out.push(lines[i] ?? "");
+      continue;
+    }
+    while (lines[i + 1]?.startsWith("- ")) i++;
+    if (out.at(-1) === "") out.pop();
+  }
+  return out.join("\n");
+};
 
 export const adoptLane = async (deps: FlowDeps, input: LaunchInput & { readonly pane: string }): Promise<Lane> => {
   await validateLaunch(deps, input);
@@ -51,7 +70,7 @@ export const launchLane = async (deps: FlowDeps, input: LaunchInput): Promise<{ 
   const briefFile = Bun.file(input.brief);
   if (!(await briefFile.exists())) throw new LaunchError(`brief not found: ${input.brief}`);
   const draft: Lane = { key: input.key, title: input.title, thread: input.thread ?? "none", brief: input.brief, done: input.done, cwd, ...(model ? { model } : {}), openedAt: iso(deps.clock) };
-  await Bun.write(input.brief, `${(await briefFile.text()).replace(/\s*$/, "")}\n${footer(draft, deps.config.leadPane)}`);
+  await Bun.write(input.brief, `${withoutFooter(await briefFile.text()).replace(/\s*$/, "")}\n${footer(draft, deps.config.leadPane)}`);
   const created = await deps.run(["herdr", "tab", "create", ...(deps.config.laneWorkspace ? ["--workspace", deps.config.laneWorkspace] : []), "--cwd", cwd, "--label", input.key, "--no-focus"]);
   if (created.code !== 0) throw new LaunchError(`herdr tab create failed: ${created.err || created.out}`);
   const made = (JSON.parse(created.out) as { result: { root_pane: { pane_id: string; tab_id?: string }; tab_id?: string } }).result;
