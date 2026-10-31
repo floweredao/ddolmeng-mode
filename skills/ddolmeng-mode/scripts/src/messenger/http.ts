@@ -37,6 +37,17 @@ export class MessengerError extends Error {
 
 export class UnsafeMessageError extends Error {}
 
+// A proxy or outage page answers in HTML. Reading it as an empty object lets the caller report the HTTP
+// status as a MessengerError instead of losing it to a SyntaxError.
+export const jsonBody = <T extends object>(body: string): Partial<T> => {
+  try {
+    const v: unknown = JSON.parse(body || "{}");
+    return v !== null && typeof v === "object" ? (v as Partial<T>) : {};
+  } catch {
+    return {};
+  }
+};
+
 export const guardText = (text: string): string => {
   if (text.includes("$(")) throw new UnsafeMessageError("message text contains $( ; build messages as data, never through a shell string");
   return text;

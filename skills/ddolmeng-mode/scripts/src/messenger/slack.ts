@@ -1,5 +1,5 @@
 import type { Clock } from "../run.ts";
-import { guardText, type Http, MessengerError, withBackoff } from "./http.ts";
+import { guardText, type Http, jsonBody, MessengerError, withBackoff } from "./http.ts";
 import type { ThreadLedger } from "./thread-ledger.ts";
 
 export const UPLOAD_TIMEOUT_MS = 120_000;
@@ -26,7 +26,7 @@ export class Slack {
 
   async call(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
     const res = await withBackoff(this.http, this.clock, { method: "POST", url: `${this.base}/${method}`, headers: this.headers(true), body: JSON.stringify(params) });
-    const body = JSON.parse(res.body || "{}") as Record<string, unknown>;
+    const body = jsonBody<Record<string, unknown>>(res.body);
     if (res.status !== 200 || body.ok !== true) throw new MessengerError(`slack ${method}: ${String(body.error ?? res.status)}`, res.status, String(body.error ?? ""));
     if (this.ledger && method === "chat.postMessage" && typeof body.ts === "string") {
       const channel = String(body.channel ?? params.channel);

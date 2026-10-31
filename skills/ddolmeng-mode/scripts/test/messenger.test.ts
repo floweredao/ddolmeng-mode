@@ -33,6 +33,15 @@ const fakeTimers = () => {
   };
 };
 
+test("an error page that is not JSON becomes a MessengerError with the status, not a SyntaxError", async () => {
+  const html = (): HttpResponse => ({ status: 502, headers: {}, body: "<html><body>502 Bad Gateway</body></html>" });
+  const { clock } = sleeps();
+  const tg = new Telegram(fakeHttp(html).http, clock, "t", "https://tg.test");
+  await expect(tg.send({ chatId: 1 }, "hi")).rejects.toThrow(new MessengerError("telegram sendMessage: 502", 502));
+  const slack = new Slack(fakeHttp(html).http, clock, { token: "t" }, "https://slack.test");
+  await expect(slack.post("C1", "hi")).rejects.toThrow(new MessengerError("slack chat.postMessage: 502", 502));
+});
+
 test("a request that is accepted and never answered is aborted at its deadline, not left pending", async () => {
   const sockets: { end: () => void }[] = [];
   const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: (socket) => { sockets.push(socket); } } });
