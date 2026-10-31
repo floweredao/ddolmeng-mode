@@ -71,6 +71,19 @@ test("unread replies from the threads view and DMs with unreads are surfaced, ea
   expect(got.map((g) => `${g.source}:${g.channel}:${g.ts}`)).toEqual(["threads-view:C3:11.1", "unread:D1:", "unread:C8:"]);
 });
 
+test("a thread another process recorded is still watched after this one saves", async () => {
+  const file = join(state.dir, "concurrent.json");
+  const loop = new ThreadLedger(file);
+  await loop.record("C1", "100.000100", "100.000100");
+  // A `ddolmeng send slack` run in another process records the thread it just posted in,
+  // while the inbound loop above still holds the map it loaded at start.
+  await new ThreadLedger(file).record("C2", "200.000100", "200.000100");
+  await loop.markSeen("C1", "100.000100", "150.000100");
+  const after = await new ThreadLedger(file).list();
+  expect(after.map((t) => t.channel).sort()).toEqual(["C1", "C2"]);
+  expect(after.find((t) => t.channel === "C1")?.seenTs).toBe("150.000100");
+});
+
 test("the thread ledger survives a restart: a new process still watches threads posted before it", async () => {
   const a = setup("restart");
   const root = (await a.slack.post("C4", "starting the migration")).ts;
