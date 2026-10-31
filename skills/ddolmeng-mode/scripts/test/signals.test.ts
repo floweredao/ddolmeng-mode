@@ -6,7 +6,7 @@ import { claimDone, watchTick } from "../src/done-flow.ts";
 import { adoptLane, LaunchError } from "../src/launch.ts";
 import type { Http } from "../src/messenger/http.ts";
 import { statusOf } from "../src/registry.ts";
-import { run } from "../src/run.ts";
+import { run, type Runner } from "../src/run.ts";
 import { checkDone, checkSignal, doneSyntaxErrors, splitDone } from "../src/signals.ts";
 import { depsFor, fakeClock, newWorld, withState } from "./fakes.ts";
 
@@ -88,7 +88,12 @@ test("a QA-only lane's claim is re-checked at close time: the lane says done, bu
   const world = newWorld();
   const clock = fakeClock(Date.parse("2026-01-01T00:00:00Z"));
   const flag = join(state.dir, "qa-passed");
-  const deps = { ...depsFor(world, clock, state.dir), run, signalIo: { cwd: state.dir } };
+  const fake = depsFor(world, clock, state.dir);
+  // Only the lane's own QA command runs for real, which is the behaviour under test; herdr, git, gh and npm
+  // stay faked, so the result does not depend on what is installed on the machine running the suite.
+  const laneCommandForReal: Runner = (argv, opts) =>
+    ["herdr", "git", "gh", "npm"].includes(argv[0] ?? "") ? fake.run(argv, opts) : run(argv, opts);
+  const deps = { ...fake, run: laneCommandForReal, signalIo: { cwd: state.dir } };
   const lane = await adoptLane(deps, { key: "local-setup", title: "setup", brief: "/b.md", done: `command ["test","-f","${flag}"]`, pane: "w:p3", cwd: state.dir });
   await claimDone(deps, lane, "I ran the setup and it works");
   clock.at += 6 * 60_000;
