@@ -129,7 +129,7 @@ Keeps the account shown as online until stopped.
 Prints `INBOUND <source> <channel> <thread> <ts> <user> <text>`. It reads from three places, each message once:
 - `threads-view`: unread replies in threads the account follows (Slack's own Threads view);
 - `own-thread`: new replies in any thread the Ddolmeng posted in, tagged or not;
-- `unread`: DMs, group DMs and channels with unread mentions.
+- `unread`: DMs, group DMs and channels with unread mentions. Nothing here can mark them read, so one channel is reported when it turns unread and again when its mention count changes, not on every poll; reading it in Slack and leaving it unread again reports it once more.
 
 The Ddolmeng's own messages and bot messages are skipped. Every message the Ddolmeng posts records its thread in `<stateDir>/slack-threads.json`, whichever helper sends it, so a guest's untagged reply under a root posted with a raw API call is still found.
 
