@@ -56,11 +56,19 @@ export const guardText = (text: string): string => {
 export type RetryPolicy = { readonly attempts: number; readonly baseMs: number; readonly maxMs: number };
 export const DEFAULT_RETRY: RetryPolicy = { attempts: 5, baseMs: 1_000, maxMs: 60_000 };
 
+// A 5xx on a write can arrive after the server already applied it (a gateway 502 or 504), and Slack and
+// Telegram offer no idempotency key, so each retry may post the message again. A write gets one retry on a
+// 5xx: a single flaky answer is covered, a sustained outage fails loudly instead of posting five copies.
+// A 429 was rejected, not applied, so it keeps the full backoff, and so does a read.
+export const WRITE_5XX_ATTEMPTS = 2;
+
 export const withBackoff = async (http: Http, clock: Clock, req: HttpRequest, policy: RetryPolicy = DEFAULT_RETRY, retryAfterFromBody?: (body: string) => number | undefined): Promise<HttpResponse> => {
   let last: HttpResponse | undefined;
+  let serverErrors = 0;
   for (let attempt = 0; attempt < policy.attempts; attempt++) {
     last = await http(req);
     if (last.status !== 429 && last.status < 500) return last;
+    if (last.status >= 500 && req.method !== "GET" && ++serverErrors >= WRITE_5XX_ATTEMPTS) return last;
     const header = Number(last.headers["retry-after"]);
     const fromBody = retryAfterFromBody?.(last.body);
     const waitS = Number.isFinite(header) && header > 0 ? header : fromBody;

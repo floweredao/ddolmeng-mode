@@ -24,10 +24,16 @@ export class Discord {
     return (res.body ? JSON.parse(res.body) : {}) as T;
   }
 
-  /** With replyTo the message shows as a reply (no ping), so Discord does not merge consecutive bot messages into one block. */
+  /**
+   * With replyTo the message shows as a reply (no ping), so Discord does not merge consecutive bot messages into one block.
+   * The nonce with enforce_nonce makes Discord return the first message instead of creating a second one when a retry
+   * repeats a send it already took.
+   */
   async send(channelId: string, content: string, replyTo?: string): Promise<string> {
     return (await this.call<{ id: string }>("POST", `/channels/${channelId}/messages`, {
       content: guardText(content),
+      nonce: crypto.randomUUID().replace(/-/g, "").slice(0, 25),
+      enforce_nonce: true,
       allowed_mentions: { parse: [], replied_user: false },
       ...(replyTo ? { message_reference: { message_id: replyTo, fail_if_not_exists: false } } : {}),
     })).id;
