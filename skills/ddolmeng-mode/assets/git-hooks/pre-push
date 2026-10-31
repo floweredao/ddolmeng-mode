@@ -1,8 +1,8 @@
 #!/bin/sh
-# 형 전역 규칙: push 전 비밀 스캔(gitleaks). 레포 자체 pre-push 훅이 있으면 이어서 실행.
-# 설치: omo-gh-apply 레인 2026-10-28. 기록: ~/.ddolmeng/state/omo-gh-applied.md
+# Global pre-push hook: scan the pushed commits with gitleaks, then run the repo's own pre-push hook if it has one.
+# install.sh puts it in ~/.config/git/hooks and points core.hooksPath there.
 PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-command -v gitleaks >/dev/null 2>&1 || { echo "pre-push: gitleaks 없음 (brew install gitleaks)" >&2; exit 1; }
+command -v gitleaks >/dev/null 2>&1 || { echo "pre-push: gitleaks not found (brew install gitleaks)" >&2; exit 1; }
 remote="$1"
 zero=0000000000000000000000000000000000000000
 input=$(cat)
@@ -15,7 +15,7 @@ printf '%s\n' "$input" | while read -r local_ref local_sha remote_ref remote_sha
   else
     range="$remote_sha..$local_sha"
   fi
-  gitleaks git --no-banner --redact --log-level=warn --log-opts="$range" "$top" >&2 || { echo "pre-push: gitleaks가 비밀을 찾음 ($local_ref), push 중단. 비밀을 빼고 다시 커밋하세요 (--no-verify 금지)." >&2; exit 1; }
+  gitleaks git --no-banner --redact --log-level=warn --log-opts="$range" "$top" >&2 || { echo "pre-push: gitleaks found a secret in $local_ref; push stopped. Remove it, commit again, and do not use --no-verify." >&2; exit 1; }
 done || exit 1
 repo_hook="$(git rev-parse --git-common-dir)/hooks/pre-push"
 if [ -x "$repo_hook" ]; then printf '%s\n' "$input" | "$repo_hook" "$@"; exit $?; fi
