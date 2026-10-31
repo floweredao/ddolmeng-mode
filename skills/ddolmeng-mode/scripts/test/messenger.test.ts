@@ -45,6 +45,39 @@ test("an error page that is not JSON becomes a MessengerError with the status, n
   await expect(slack.post("C1", "hi")).rejects.toThrow(new MessengerError("slack chat.postMessage: 502", 502));
 });
 
+test("a send that gets a 5xx is retried once, not five times, so a message the server already took is posted at most twice", async () => {
+  const { clock } = sleeps();
+  const failing = fakeHttp(() => ({ status: 502, headers: {}, body: "bad gateway" }));
+  await expect(new Discord(failing.http, clock, "t", "https://dc.test").send("C1", "hi")).rejects.toBeInstanceOf(MessengerError);
+  expect(failing.seen).toHaveLength(2);
+  const slack = fakeHttp(() => ({ status: 503, headers: {}, body: "" }));
+  await expect(new Slack(slack.http, clock, { token: "t" }, "https://slack.test").post("C1", "hi")).rejects.toBeInstanceOf(MessengerError);
+  expect(slack.seen).toHaveLength(2);
+});
+
+test("a read that gets a 5xx keeps the full backoff, and a rate-limited send still waits and retries", async () => {
+  const { clock, waited } = sleeps();
+  const reads = fakeHttp(() => ({ status: 502, headers: {}, body: "" }));
+  await expect(new Discord(reads.http, clock, "t", "https://dc.test").recent("C1")).rejects.toBeInstanceOf(MessengerError);
+  expect(reads.seen).toHaveLength(5);
+  const limited = fakeHttp((_, n) => (n <= 3 ? ok({ retry_after: 2 }, 429) : ok({ id: "M1" })));
+  waited.length = 0;
+  expect(await new Discord(limited.http, clock, "t", "https://dc.test").send("C1", "hi")).toBe("M1");
+  expect(limited.seen).toHaveLength(4);
+  expect(waited).toEqual([2000, 2000, 2000]);
+});
+
+test("a Discord send carries one nonce with enforce_nonce, the same on its retry, so Discord drops the duplicate", async () => {
+  const { clock } = sleeps();
+  const h = fakeHttp((_, n) => (n === 1 ? { status: 504, headers: {}, body: "" } : ok({ id: "M1" })));
+  expect(await new Discord(h.http, clock, "t", "https://dc.test").send("C1", "hi")).toBe("M1");
+  const bodies = h.seen.map((r) => JSON.parse(String(r.body)) as { nonce?: string; enforce_nonce?: boolean });
+  expect(bodies).toHaveLength(2);
+  expect(bodies[0]?.nonce).toMatch(/^.{1,25}$/);
+  expect(bodies[1]?.nonce).toBe(bodies[0]?.nonce);
+  expect(bodies.every((b) => b.enforce_nonce === true)).toBe(true);
+});
+
 test("a request that is accepted and never answered is aborted at its deadline, not left pending", async () => {
   const sockets: { end: () => void }[] = [];
   const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: (socket) => { sockets.push(socket); } } });
@@ -155,7 +188,7 @@ test("a Discord reply to the owner's latest message carries message_reference wi
   const latest = await dc.latestFrom("C1", "owner");
   expect(latest).toBe("M8");
   await dc.send("C1", "on it", latest);
-  expect(JSON.parse(String(seen[1]?.body))).toEqual({ content: "on it", allowed_mentions: { parse: [], replied_user: false }, message_reference: { message_id: "M8", fail_if_not_exists: false } });
+  expect(JSON.parse(String(seen[1]?.body))).toEqual({ content: "on it", allowed_mentions: { parse: [], replied_user: false }, message_reference: { message_id: "M8", fail_if_not_exists: false }, nonce: expect.any(String), enforce_nonce: true });
   expect(await dc.createThread("C1", "new job", ["owner"])).toBe("T2");
   expect(JSON.parse(String(seen[2]?.body))).toEqual({ name: "new job", type: 11, auto_archive_duration: 10080 });
   await dc.react("C1", "M8");

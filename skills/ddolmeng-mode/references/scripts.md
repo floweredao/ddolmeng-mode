@@ -98,7 +98,7 @@ Prints `HOST_GUARD ALERT <reasons>` when load, free memory, free disk or the pan
 Prints `CAN_LAUNCH` and exits 0 when the host has room for another lane. Otherwise it prints `HOLD <reasons>` and exits 4. The reasons come from the guard's memory, disk and pane-count thresholds. CPU load alone never holds a launch, because it moves too fast to plan around.
 
 ### `ddolmeng send <slack|telegram|discord> --to TARGET --text TEXT [--thread ID] [--edit ID] [--reply-latest | --reply-to MSG]`
-Posts a message, or edits one with `--edit`. Tokens come from `DDOLMENG_SLACK_TOKEN` (plus `DDOLMENG_SLACK_COOKIE` for a user token), `DDOLMENG_TELEGRAM_TOKEN` or `DDOLMENG_DISCORD_TOKEN` (Discord falls back to agent-messenger's login file). Text containing `$(` is refused, since it can only come from a shell string. Rate limits are retried with the server's wait time; other errors fail at once.
+Posts a message, or edits one with `--edit`. Tokens come from `DDOLMENG_SLACK_TOKEN` (plus `DDOLMENG_SLACK_COOKIE` for a user token), `DDOLMENG_TELEGRAM_TOKEN` or `DDOLMENG_DISCORD_TOKEN` (Discord falls back to agent-messenger's login file). Text containing `$(` is refused, since it can only come from a shell string. Rate limits are retried with the server's wait time. A server error (5xx) on a send is retried once, since the server may already have posted the message; a Discord send carries a nonce, so Discord drops that repeat. Reads keep the full backoff, and other errors fail at once.
 - **Discord:** `TARGET` may carry the `discord:` prefix. `--reply-latest` replies to `discord.ownerId`'s newest message in that channel (no ping), `--reply-to` to a given one. A literal `\n` becomes a newline.
 
 ### `ddolmeng thread discord --channel ID --name N`
