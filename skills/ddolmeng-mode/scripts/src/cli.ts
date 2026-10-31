@@ -35,7 +35,7 @@ const USAGE = `ddolmeng <command> [options]
   claim-done [<key>] --evidence TEXT  key defaults to the lane registered for $HERDR_PANE_ID
   object-done <key> --reason TEXT [--reason TEXT ...]
   tell   <key> --text TEXT             message a lane once, after checking its pane takes input; the lane answers ACK <id>
-  close  <key> [--note TEXT]           close now (Done signals must read back live)
+  close  <key> [--note TEXT]           close now (Done signals live, no unpushed work)
   watch                                long-running: emits LANE_* lines every 30 s
   freshness [--loop MIN]               nudge silent lanes, post their last report via hooks.threadReply
   dead-panes [--loop MIN]              print DEAD_PANE <id> for stopped agent panes

@@ -80,7 +80,7 @@ The two halves of the done flow. Both message the lane's pane through the same c
 Messages a lane once: only when its pane runs an agent in a state that takes input (not `blocked` or `unknown`) with an empty input line. A unique `[msg:<id>]` is appended, at most one extra Enter is pressed, nothing is resent. Prints `TOLD <key> <id>`, or `NOT_SENT <key> <id> <reason>` and exits 2. The id is stored in the lane's `lastMsg` for the ACK check in `freshness`.
 
 ### `ddolmeng close <key> [--note TEXT]`
-Closes a lane now. Refuses (exit 2) unless every `Done =` signal reads back live. On success it marks the thread done through `hooks.threadDone`, closes the tab, and removes the lane's worktrees with a plain `git worktree remove`, which refuses a dirty worktree.
+Closes a lane now. Refuses (exit 2) unless every `Done =` signal reads back live and none of the lane's worktrees has uncommitted tracked changes or commits on no remote; each such worktree is named in a `REFUSED <key>: unpushed work in <path>` line and nothing is removed. On success it marks the thread done through `hooks.threadDone`, closes the tab, and removes each worktree with a plain `git worktree remove`, run in that worktree's own repository.
 
 ### `ddolmeng watch`
 Runs forever. Every 30 seconds it prints each new claim once (`LANE_DONE_CLAIMED`). Claims older than `closeAfterMin` are settled: unpushed or uncommitted work and failing signals turn into objections (`LANE_NOT_DONE`); otherwise the lane is closed (`LANE_CLOSED`). The deadline lives in the registry, so a restart picks up where it left off.
