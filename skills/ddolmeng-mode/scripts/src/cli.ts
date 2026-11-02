@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
 
 import { loadConfig } from "./config.ts";
@@ -6,6 +7,7 @@ import { deadPaneTick, newDeadPaneState } from "./dead-panes.ts";
 import { claimDone, closeLane, type FlowDeps, objectDone, watchTick } from "./done-flow.ts";
 import { freshnessTick } from "./freshness.ts";
 import { acquireSlot, pidAlive, releaseSlot } from "./heavy-slot.ts";
+import { harnessCli, isHarnessCommand } from "./harness-forward.ts";
 import { guardTick, sampleHost } from "./host-guard.ts";
 import { adoptLane, launchLane, LaunchError } from "./launch.ts";
 import { pauseLane, resumeLane } from "./pause.ts";
@@ -44,12 +46,22 @@ const USAGE = `ddolmeng <command> [options]
   presence <slack|discord>             keep the account shown as online until stopped
   transcribe <audio-file>              run hooks.transcribe and print the text
   inbound slack [--loop MIN]           print INBOUND lines: unread thread replies (threads view), replies in threads
-                                       the Ddolmeng posted in (any helper), DMs and channels with unread mentions`;
+                                       the Ddolmeng posted in (any helper), DMs and channels with unread mentions
+
+  up, role, start, report, ready, duty, review, verify, merge, done, status, and send <lead|duty|key|pane>
+                                       run the harness in this checkout (src/cli.ts at the repo root)`;
 
 const die = (message: string, code = 1): never => {
   console.error(message);
   process.exit(code);
 };
+
+if (isHarnessCommand(process.argv.slice(2))) {
+  const cli = harnessCli(import.meta.path);
+  if (!existsSync(cli)) die(`harness CLI not found at ${cli}`);
+  const child = Bun.spawn([process.execPath, cli, ...process.argv.slice(2)], { stdio: ["inherit", "inherit", "inherit"] });
+  process.exit(await child.exited);
+}
 
 const config = await loadConfig();
 const deps: FlowDeps = { run, clock: realClock, registry: new Registry(config.stateDir), config };

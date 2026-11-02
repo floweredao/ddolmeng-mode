@@ -155,7 +155,7 @@ curl -fsSL https://raw.githubusercontent.com/floweredao/ddolmeng-mode/main/insta
 
 이 한 줄이 저장소를 `~/.ddolmeng/src`에 클론하고, 스킬을 `~/.agents/skills/ddolmeng-mode`에 링크하고, `bun link`로 Ddolmeng 모드의 `ddolmeng`를 PATH에 올리고, 예시 설정을 `~/.ddolmeng/config.json`에 복사합니다. 명령, 설정, 라우팅, done 프로토콜은 [`skills/ddolmeng-mode/SKILL.md`](skills/ddolmeng-mode/SKILL.md)와 그 [`references/`](skills/ddolmeng-mode/references/)에 있습니다.
 
-하네스와 Ddolmeng 모드 둘 다 `ddolmeng`라는 명령을 내놓습니다. 한 머신에는 하나만 설치하거나, 하네스는 `bun src/cli.ts`로 부르고 `ddolmeng`는 Ddolmeng 모드에 맡기면 됩니다. 하네스의 프롬프트는 자기 명령을 `src/cli.ts`의 전체 경로로 부르므로, 하네스가 띄운 에이전트는 PATH의 `ddolmeng`가 어느 쪽이든 상관없습니다.
+하네스와 Ddolmeng 모드 둘 다 `ddolmeng`라는 명령을 내놓습니다. `install.sh`로 설치하면 PATH의 `ddolmeng`는 Ddolmeng 모드 쪽이고, 하네스 명령은 같은 체크아웃의 하네스로 넘깁니다: `up`, `role`, `start`, `report`, `ready`, `duty`, `review`, `verify`, `merge`, `done`, `status`, 그리고 역할·레인·pane으로 가는 `send`(`send slack|telegram|discord`는 Ddolmeng 모드에 남습니다). `bun src/cli.ts`로 불러도 됩니다. 하네스의 프롬프트는 자기 명령을 `src/cli.ts`의 전체 경로로 부르므로, 하네스가 띄운 에이전트는 PATH의 `ddolmeng`가 어느 쪽이든 상관없습니다.
 
 ## 범위
 

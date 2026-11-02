@@ -153,7 +153,7 @@ curl -fsSL https://raw.githubusercontent.com/floweredao/ddolmeng-mode/main/insta
 
 这条命令把本仓库克隆到 `~/.ddolmeng/src`，把 skill 链接到 `~/.agents/skills/ddolmeng-mode`，用 `bun link` 把 Ddolmeng 模式的 `ddolmeng` 放到 PATH 上，再把示例配置复制到 `~/.ddolmeng/config.json`。命令、配置、路由和 done 协议见 [`skills/ddolmeng-mode/SKILL.md`](skills/ddolmeng-mode/SKILL.md) 和它的 [`references/`](skills/ddolmeng-mode/references/)。
 
-harness 和 Ddolmeng 模式都带一个叫 `ddolmeng` 的命令。一台机器只装其中一个，或者用 `bun src/cli.ts` 跑 harness，把 `ddolmeng` 留给 Ddolmeng 模式。harness 自己的 prompt 用 `src/cli.ts` 的完整路径来调用，所以它起的 Agent 从不依赖 PATH 上的 `ddolmeng` 是哪一个。
+harness 和 Ddolmeng 模式都带一个叫 `ddolmeng` 的命令。用 `install.sh` 安装时，PATH 上的 `ddolmeng` 是 Ddolmeng 模式的，它把 harness 的命令转给同一份检出里的 harness：`up`、`role`、`start`、`report`、`ready`、`duty`、`review`、`verify`、`merge`、`done`、`status`，以及发往角色、lane 或窗格的 `send`（`send slack|telegram|discord` 仍归 Ddolmeng 模式）。直接 `bun src/cli.ts` 也可以。harness 自己的 prompt 用 `src/cli.ts` 的完整路径来调用，所以它起的 Agent 从不依赖 PATH 上的 `ddolmeng` 是哪一个。
 
 ## 这不是什么
 
