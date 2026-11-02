@@ -104,7 +104,12 @@ describe("review + merge gate", () => {
   function gh(w: World, checks: unknown[]) {
     w.gh = (argv) => {
       if (argv[1] === "view") return { code: 0, stdout: JSON.stringify({ headRefOid: head }) };
-      if (argv[1] === "checks") return { code: 0, stdout: JSON.stringify(checks) };
+      // real gh prints nothing on stdout and reports "no checks" on stderr with a non-zero exit
+      if (argv[1] === "checks") {
+        return checks.length === 0
+          ? { code: 1, stdout: "", stderr: "no checks reported on the 'feat/x' branch" }
+          : { code: 0, stdout: JSON.stringify(checks) };
+      }
       if (argv[1] === "merge") return { code: 0, stdout: "" };
       return { code: 1, stdout: "" };
     };
@@ -162,6 +167,29 @@ describe("review + merge gate", () => {
     // red checks still win over local evidence when CI does report
     gh(w, [{ name: "test", bucket: "fail" }]);
     await expect(mergeGate(d, "o/r#9")).rejects.toThrow("test=fail");
+  });
+
+  test("a gh failure is never mistaken for a repository without checks", async () => {
+    const { w, d } = setup();
+    gh(w, []);
+    await review(d, "o/r#9");
+    await verifyLocally(d, "o/r#9", ["bun", "test"]);
+    // sanity: a genuine "no checks reported" still opens the local-evidence path
+    expect(await mergeGate(d, "o/r#9", { dryRun: true })).toContain("MERGE_OK");
+
+    // an empty JSON array is also a known-good "none"
+    const base = w.gh;
+    w.gh = (argv) => (argv[1] === "checks" ? { code: 0, stdout: "[]" } : base(argv));
+    expect(await mergeGate(d, "o/r#9", { dryRun: true })).toContain("MERGE_OK");
+
+    // but a broken gh is not evidence of anything
+    for (const broken of [
+      { code: 1, stdout: "", stderr: "gh: Bad credentials (HTTP 401)" },
+      { code: 0, stdout: "not json at all" },
+    ]) {
+      w.gh = (argv) => (argv[1] === "checks" ? broken : base(argv));
+      await expect(mergeGate(d, "o/r#9")).rejects.toThrow("could not read checks");
+    }
   });
 
   test("verify refuses unless the working tree is exactly the PR head and clean", async () => {

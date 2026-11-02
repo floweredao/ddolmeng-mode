@@ -254,6 +254,8 @@ async function assertTreeIsHead(d: Deps, sha: string, when: "before" | "after"):
       `VERIFY_REFUSED the working tree is at ${at.slice(0, 12) || "an unknown commit"}, not the PR head ${sha.slice(0, 12)} (${when} the run)`,
     );
   }
+  // Note: --porcelain does not list ignored files, so gitignored build output or caches
+  // are not part of "clean". Checking --ignored would refuse on node_modules in every repo.
   const dirty = (await d.exec("git", ["status", "--porcelain"])).stdout.trim();
   if (dirty) throw new Refusal(`VERIFY_REFUSED the working tree has uncommitted changes (${when} the run)`);
 }
@@ -294,7 +296,18 @@ export async function mergeGate(
   if (!receipt) throw new Refusal(`MERGE_REFUSED no review receipt at head ${sha.slice(0, 12)} (run: ddolmeng review ${pr.id})`);
   if (receipt.verdict !== "CLEAR") throw new Refusal(`MERGE_REFUSED review at ${sha.slice(0, 12)} is ${receipt.verdict}`);
   const checksRes = await d.exec("gh", ["pr", "checks", String(pr.number), "--repo", pr.repo, "--json", "name,bucket"]);
-  const checks: Check[] = checksRes.stdout.trim().startsWith("[") ? JSON.parse(checksRes.stdout) : [];
+  const raw = checksRes.stdout.trim();
+  // A failed gh call must never look like a repository without CI: that would let a repo
+  // with red or pending checks merge on local evidence whenever gh is broken.
+  let checks: Check[];
+  if (raw.startsWith("[")) {
+    checks = JSON.parse(raw) as Check[];
+  } else if (checksRes.code !== 0 && /no checks reported/i.test(checksRes.stderr)) {
+    checks = [];
+  } else {
+    const why = (checksRes.stderr || raw).trim().slice(0, 200) || `gh exited ${checksRes.code}`;
+    throw new Refusal(`MERGE_REFUSED could not read checks: ${why}`);
+  }
   let local: VerifyReceipt | undefined;
   if (checks.length === 0) {
     // No CI at all: an empty list is still never green on its own, but a verification
