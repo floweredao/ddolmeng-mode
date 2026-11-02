@@ -288,7 +288,7 @@ type Check = { name: string; bucket: string };
 export async function mergeGate(
   d: Deps,
   prId: string,
-  opts: { dryRun?: boolean; method?: "merge" | "squash" } = {},
+  opts: { dryRun?: boolean } = {},
 ): Promise<string> {
   const pr = parsePr(prId);
   const sha = await headSha(d, pr);
@@ -326,8 +326,7 @@ export async function mergeGate(
   }
   const basis = local ? ` (local evidence: ${local.command})` : "";
   if (opts.dryRun) return `MERGE_OK ${pr.id} head=${sha} (dry run)${basis}`;
-  const method = opts.method === "squash" ? "--squash" : "--merge";
-  await gh(d, ["pr", "merge", String(pr.number), "--repo", pr.repo, method, "--match-head-commit", sha]);
+  await gh(d, ["pr", "merge", String(pr.number), "--repo", pr.repo, "--squash", "--match-head-commit", sha]);
   return `MERGED ${pr.id} head=${sha}${basis}`;
 }
 

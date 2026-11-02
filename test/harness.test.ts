@@ -158,11 +158,8 @@ describe("review + merge gate", () => {
     expect(await mergeGate(d, "o/r#9")).toBe(`MERGED o/r#9 head=${head} (local evidence: bun test)`);
     expect(w.calls.at(-1)!.argv).toContain("--match-head-commit");
 
-    // merges as a merge commit by default; --squash is opt-in
-    expect(w.calls.at(-1)!.argv).toContain("--merge");
-    expect(w.calls.at(-1)!.argv).not.toContain("--squash");
-    await mergeGate(d, "o/r#9", { method: "squash" });
-    expect(w.calls.at(-1)!.argv).toContain("--squash");
+    // squash-merges pinned to the head, the same argv as upstream dori
+    expect(w.calls.at(-1)!.argv).toEqual(["pr", "merge", "9", "--repo", "o/r", "--squash", "--match-head-commit", head]);
 
     // red checks still win over local evidence when CI does report
     gh(w, [{ name: "test", bucket: "fail" }]);
@@ -212,7 +209,7 @@ describe("review + merge gate", () => {
     expect(d.store.verify("o/r#9", head)).toBeUndefined();
   });
 
-  test("the CLI splits -- so command flags reach the runner, and --squash reaches gh", async () => {
+  test("the CLI splits -- so command flags reach the runner, and merge squashes", async () => {
     const { w, d } = setup();
     gh(w, []);
     await review(d, "o/r#9");
@@ -223,8 +220,9 @@ describe("review + merge gate", () => {
     expect(seen).toEqual(["test", "--bail"]);
     expect(d.store.verify("o/r#9", head)!.command).toBe("bun test --bail");
 
-    expect(await main(["merge", "o/r#9", "--squash"], d)).toBe(0);
+    expect(await main(["merge", "o/r#9"], d)).toBe(0);
     expect(w.calls.at(-1)!.argv).toContain("--squash");
+    expect(w.calls.at(-1)!.argv).not.toContain("--merge");
   });
 
   test("verifyLocally refuses an empty command", async () => {

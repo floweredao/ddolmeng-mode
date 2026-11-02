@@ -18,9 +18,8 @@ const USAGE = `ddolmeng - a proactive multi-session harness on herdr + omo
   ddolmeng duty [--once] [--interval SECONDS]     flush inboxes, nudge idle lanes, escalate, detect lost lanes
   ddolmeng review <owner/repo#N> [--model M]      fresh omo reviewer at the exact head -> receipt
   ddolmeng verify <owner/repo#N> -- <command ...> run the command at the exact head -> local evidence receipt
-  ddolmeng merge <owner/repo#N> [--dry-run] [--squash]
-                                                  CLEAR receipt at head + green checks, or local evidence when
-                                                  the repository reports no checks -> merge commit
+  ddolmeng merge <owner/repo#N> [--dry-run]       CLEAR receipt at head + green checks, or local evidence when
+                                                  the repository reports no checks -> squash merge
   ddolmeng done <key>                             lead closes a READY lane
   ddolmeng status
 
@@ -145,12 +144,7 @@ export async function main(argv: readonly string[], d: Deps = defaultDeps()): Pr
       return r.ok ? 0 : 1;
     }
     case "merge":
-      console.log(
-        await mergeGate(d, need(x, "PR"), {
-          dryRun: one(a, "dry-run") === "true",
-          method: one(a, "squash") === "true" ? "squash" : "merge",
-        }),
-      );
+      console.log(await mergeGate(d, need(x, "PR"), { dryRun: one(a, "dry-run") === "true" }));
       return 0;
     case "done":
       await done(d, need(x, "lane key"));
