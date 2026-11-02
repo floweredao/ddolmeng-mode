@@ -31,6 +31,16 @@ export type ReviewReceipt = {
   summary: string;
 };
 
+/** Proof that a command passed against one exact PR head, for repositories whose CI cannot run. */
+export type VerifyReceipt = {
+  pr: string;
+  sha: string;
+  ok: boolean;
+  command: string;
+  at: number;
+  output: string;
+};
+
 export class Store {
   constructor(readonly root: string = process.env["DDOLMENG_HOME"] ?? join(homedir(), ".ddolmeng")) {
     for (const d of ["lanes", "inbox", "briefs", "receipts"]) mkdirSync(join(root, d), { recursive: true });
@@ -113,5 +123,17 @@ export class Store {
 
   receipt(pr: string, sha: string): ReviewReceipt | undefined {
     return this.readJson(this.receiptPath(pr, sha));
+  }
+
+  private verifyPath(pr: string, sha: string): string {
+    return join(this.root, "receipts", `${pr.replaceAll("/", "__").replace("#", "_")}@${sha}.verify.json`);
+  }
+
+  saveVerify(r: VerifyReceipt): void {
+    this.writeJson(this.verifyPath(r.pr, r.sha), r);
+  }
+
+  verify(pr: string, sha: string): VerifyReceipt | undefined {
+    return this.readJson(this.verifyPath(pr, sha));
   }
 }

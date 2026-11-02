@@ -2,7 +2,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
-  defaultDeps, done, dutyTick, mergeGate, ready, Refusal, report, review, send, startLane, ROLES, type Deps,
+  defaultDeps, done, dutyTick, mergeGate, ready, Refusal, report, review, send, startLane, verifyLocally, ROLES, type Deps,
 } from "./harness.ts";
 import { shq } from "./herdr.ts";
 import type { Role } from "./store.ts";
@@ -17,7 +17,10 @@ const USAGE = `ddolmeng - a proactive multi-session harness on herdr + omo
   ddolmeng send <lead|duty|key|pane> --text T     deliver now, or queue until the pane is idle
   ddolmeng duty [--once] [--interval SECONDS]     flush inboxes, nudge idle lanes, escalate, detect lost lanes
   ddolmeng review <owner/repo#N> [--model M]      fresh omo reviewer at the exact head -> receipt
-  ddolmeng merge <owner/repo#N> [--dry-run]       CLEAR receipt at head + green checks -> squash merge
+  ddolmeng verify <owner/repo#N> -- <command ...> run the command at the exact head -> local evidence receipt
+  ddolmeng merge <owner/repo#N> [--dry-run] [--squash]
+                                                  CLEAR receipt at head + green checks, or local evidence when
+                                                  the repository reports no checks -> merge commit
   ddolmeng done <key>                             lead closes a READY lane
   ddolmeng status
 
@@ -85,7 +88,9 @@ function status(d: Deps): void {
 }
 
 export async function main(argv: readonly string[], d: Deps = defaultDeps()): Promise<number> {
-  const a = parse(argv);
+  const sep = argv.indexOf("--");
+  const a = parse(sep === -1 ? argv : argv.slice(0, sep));
+  const after = sep === -1 ? [] : argv.slice(sep + 1);
   const [cmd, x] = a.pos;
   switch (cmd) {
     case "up":
@@ -134,8 +139,18 @@ export async function main(argv: readonly string[], d: Deps = defaultDeps()): Pr
       console.log(`REVIEW ${x} head=${r.sha} verdict=${r.verdict}`);
       return r.verdict === "CLEAR" ? 0 : 1;
     }
+    case "verify": {
+      const r = await verifyLocally(d, need(x, "PR"), after);
+      console.log(`VERIFY ${x} head=${r.sha} ${r.ok ? "PASS" : "FAIL"} ${r.command}`);
+      return r.ok ? 0 : 1;
+    }
     case "merge":
-      console.log(await mergeGate(d, need(x, "PR"), { dryRun: one(a, "dry-run") === "true" }));
+      console.log(
+        await mergeGate(d, need(x, "PR"), {
+          dryRun: one(a, "dry-run") === "true",
+          method: one(a, "squash") === "true" ? "squash" : "merge",
+        }),
+      );
       return 0;
     case "done":
       await done(d, need(x, "lane key"));

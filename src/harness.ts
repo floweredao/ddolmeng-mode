@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Herdr, shq, spawnExec, type AgentStatus, type Exec } from "./herdr.ts";
-import { Store, type Lane, type Role } from "./store.ts";
+import { Store, type Lane, type Role, type VerifyReceipt } from "./store.ts";
 
 export const NUDGE_MINUTES = [10, 20, 40] as const;
 const KEY_RE = /^[a-z][a-z0-9-]{1,40}$/;
@@ -247,24 +247,88 @@ export async function review(d: Deps, prId: string, model?: string): Promise<{ v
   return { verdict, sha };
 }
 
+async function assertTreeIsHead(d: Deps, sha: string, when: "before" | "after"): Promise<void> {
+  const at = (await d.exec("git", ["rev-parse", "HEAD"])).stdout.trim();
+  if (at !== sha) {
+    throw new Refusal(
+      `VERIFY_REFUSED the working tree is at ${at.slice(0, 12) || "an unknown commit"}, not the PR head ${sha.slice(0, 12)} (${when} the run)`,
+    );
+  }
+  // Note: --porcelain does not list ignored files, so gitignored build output or caches
+  // are not part of "clean". Checking --ignored would refuse on node_modules in every repo.
+  const dirty = (await d.exec("git", ["status", "--porcelain"])).stdout.trim();
+  if (dirty) throw new Refusal(`VERIFY_REFUSED the working tree has uncommitted changes (${when} the run)`);
+}
+
+/** Runs a verification command against the exact PR head and records whether it passed. */
+export async function verifyLocally(d: Deps, prId: string, command: readonly string[]): Promise<VerifyReceipt> {
+  if (command.length === 0) throw new Refusal("give the command after --, e.g. ddolmeng verify o/r#7 -- bun test");
+  const pr = parsePr(prId);
+  const sha = await headSha(d, pr);
+  // The receipt claims the command ran against this exact head, so prove it:
+  // the tree must BE that commit and be clean, before and after the run.
+  await assertTreeIsHead(d, sha, "before");
+  const res = await d.exec(command[0]!, command.slice(1));
+  await assertTreeIsHead(d, sha, "after");
+  const receipt: VerifyReceipt = {
+    pr: pr.id,
+    sha,
+    ok: res.code === 0,
+    command: command.join(" "),
+    at: d.now(),
+    output: `${res.stdout}${res.stderr}`.trim().slice(-4000),
+  };
+  d.store.saveVerify(receipt);
+  return receipt;
+}
+
 type Check = { name: string; bucket: string };
 
 /** Merge only when the exact current head has a CLEAR review receipt and every check passed. An empty check list is never green. */
-export async function mergeGate(d: Deps, prId: string, opts: { dryRun?: boolean } = {}): Promise<string> {
+export async function mergeGate(
+  d: Deps,
+  prId: string,
+  opts: { dryRun?: boolean; method?: "merge" | "squash" } = {},
+): Promise<string> {
   const pr = parsePr(prId);
   const sha = await headSha(d, pr);
   const receipt = d.store.receipt(pr.id, sha);
   if (!receipt) throw new Refusal(`MERGE_REFUSED no review receipt at head ${sha.slice(0, 12)} (run: ddolmeng review ${pr.id})`);
   if (receipt.verdict !== "CLEAR") throw new Refusal(`MERGE_REFUSED review at ${sha.slice(0, 12)} is ${receipt.verdict}`);
   const checksRes = await d.exec("gh", ["pr", "checks", String(pr.number), "--repo", pr.repo, "--json", "name,bucket"]);
-  const checks: Check[] = checksRes.stdout.trim().startsWith("[") ? JSON.parse(checksRes.stdout) : [];
-  if (checks.length === 0) throw new Refusal("MERGE_REFUSED no checks reported: an empty check list is never green");
-  const bad = checks.filter((c) => c.bucket !== "pass" && c.bucket !== "skipping");
-  if (bad.length > 0) throw new Refusal(`MERGE_REFUSED checks not green: ${bad.map((c) => `${c.name}=${c.bucket}`).join(", ")}`);
-  if (!checks.some((c) => c.bucket === "pass")) throw new Refusal("MERGE_REFUSED every check was skipped");
-  if (opts.dryRun) return `MERGE_OK ${pr.id} head=${sha} (dry run)`;
-  await gh(d, ["pr", "merge", String(pr.number), "--repo", pr.repo, "--squash", "--match-head-commit", sha]);
-  return `MERGED ${pr.id} head=${sha}`;
+  const raw = checksRes.stdout.trim();
+  // A failed gh call must never look like a repository without CI: that would let a repo
+  // with red or pending checks merge on local evidence whenever gh is broken.
+  let checks: Check[];
+  if (raw.startsWith("[")) {
+    checks = JSON.parse(raw) as Check[];
+  } else if (checksRes.code !== 0 && /no checks reported/i.test(checksRes.stderr)) {
+    checks = [];
+  } else {
+    const why = (checksRes.stderr || raw).trim().slice(0, 200) || `gh exited ${checksRes.code}`;
+    throw new Refusal(`MERGE_REFUSED could not read checks: ${why}`);
+  }
+  let local: VerifyReceipt | undefined;
+  if (checks.length === 0) {
+    // No CI at all: an empty list is still never green on its own, but a verification
+    // recorded against this exact head is evidence the same way a green check is.
+    local = d.store.verify(pr.id, sha);
+    if (!local) {
+      throw new Refusal(
+        `MERGE_REFUSED no checks reported and no local evidence at head ${sha.slice(0, 12)} (run: ddolmeng verify ${pr.id} -- <command>)`,
+      );
+    }
+    if (!local.ok) throw new Refusal(`MERGE_REFUSED local evidence at ${sha.slice(0, 12)} failed: ${local.command}`);
+  } else {
+    const bad = checks.filter((c) => c.bucket !== "pass" && c.bucket !== "skipping");
+    if (bad.length > 0) throw new Refusal(`MERGE_REFUSED checks not green: ${bad.map((c) => `${c.name}=${c.bucket}`).join(", ")}`);
+    if (!checks.some((c) => c.bucket === "pass")) throw new Refusal("MERGE_REFUSED every check was skipped");
+  }
+  const basis = local ? ` (local evidence: ${local.command})` : "";
+  if (opts.dryRun) return `MERGE_OK ${pr.id} head=${sha} (dry run)${basis}`;
+  const method = opts.method === "squash" ? "--squash" : "--merge";
+  await gh(d, ["pr", "merge", String(pr.number), "--repo", pr.repo, method, "--match-head-commit", sha]);
+  return `MERGED ${pr.id} head=${sha}${basis}`;
 }
 
 export const ROLES: readonly Role[] = ["lead", "duty"];

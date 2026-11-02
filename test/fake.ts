@@ -12,8 +12,11 @@ export class World {
   calls: { cmd: string; argv: readonly string[] }[] = [];
   clock = 1_000_000;
   next = 1;
-  gh: (argv: readonly string[]) => { code: number; stdout: string } = () => ({ code: 1, stdout: "" });
+  gh: (argv: readonly string[]) => { code: number; stdout: string; stderr?: string } = () => ({ code: 1, stdout: "" });
   reviewer: (argv: readonly string[]) => { code: number; stdout: string } = () => ({ code: 0, stdout: "VERDICT: CLEAR" });
+  runner: (cmd: string, argv: readonly string[]) => { code: number; stdout: string } = () => ({ code: 0, stdout: "ok" });
+  gitHead = "a".repeat(40);
+  gitDirty = "";
 
   addPane(id: string, status: AgentStatus = "idle"): Pane {
     const p = { status, received: [], ran: [] };
@@ -23,8 +26,13 @@ export class World {
 
   exec: Exec = async (cmd, argv) => {
     this.calls.push({ cmd, argv });
-    if (cmd === "gh") return { ...this.gh(argv), stderr: "" };
-    if (cmd !== "herdr") return { ...this.reviewer(argv), stderr: "" };
+    if (cmd === "gh") return { stderr: "", ...this.gh(argv) };
+    if (cmd === "omo") return { ...this.reviewer(argv), stderr: "" };
+    if (cmd === "git") {
+      if (argv[0] === "rev-parse") return { code: 0, stdout: `${this.gitHead}\n`, stderr: "" };
+      if (argv[0] === "status") return { code: 0, stdout: this.gitDirty, stderr: "" };
+    }
+    if (cmd !== "herdr") return { ...this.runner(cmd, argv), stderr: "" };
     const ok = (result: unknown) => ({ code: 0, stdout: JSON.stringify({ result }), stderr: "" });
     const [group, verb, id] = argv;
     if ((group === "tab" || group === "workspace") && verb === "create") {
