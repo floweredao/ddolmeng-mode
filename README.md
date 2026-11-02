@@ -155,7 +155,7 @@ curl -fsSL https://raw.githubusercontent.com/floweredao/ddolmeng-mode/main/insta
 
 That clones this repo to `~/.ddolmeng/src`, links the skill into `~/.agents/skills/ddolmeng-mode`, puts Ddolmeng mode's `ddolmeng` on your PATH with `bun link`, and copies an example config to `~/.ddolmeng/config.json`. Commands, configuration, routing and the done protocol are in [`skills/ddolmeng-mode/SKILL.md`](skills/ddolmeng-mode/SKILL.md) and its [`references/`](skills/ddolmeng-mode/references/).
 
-Both the harness and Ddolmeng mode ship a command named `ddolmeng`. Install one of them per machine, or run the harness as `bun src/cli.ts` and leave `ddolmeng` to Ddolmeng mode. The harness's own prompts call it by the full path to `src/cli.ts`, so the agents it starts never depend on which `ddolmeng` is on PATH.
+Both the harness and Ddolmeng mode ship a command named `ddolmeng`. With `install.sh`, the one on PATH is Ddolmeng mode's, and it hands the harness's commands to the harness in the same checkout: `up`, `role`, `start`, `report`, `ready`, `duty`, `review`, `verify`, `merge`, `done`, `status`, and `send` to a role, lane or pane (`send slack|telegram|discord` stays with Ddolmeng mode). `bun src/cli.ts` works as well. The harness's own prompts call it by the full path to `src/cli.ts`, so the agents it starts never depend on which `ddolmeng` is on PATH.
 
 ## What this is not
 

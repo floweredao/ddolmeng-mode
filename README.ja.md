@@ -155,7 +155,7 @@ curl -fsSL https://raw.githubusercontent.com/floweredao/ddolmeng-mode/main/insta
 
 このスクリプトは、このリポジトリを `~/.ddolmeng/src` にクローンし、スキルを `~/.agents/skills/ddolmeng-mode` にリンクし、`bun link` で Ddolmeng モードの `ddolmeng` を PATH に載せ、設定例を `~/.ddolmeng/config.json` にコピーします。コマンド、設定、ルーティング、done プロトコルは [`skills/ddolmeng-mode/SKILL.md`](skills/ddolmeng-mode/SKILL.md) と [`references/`](skills/ddolmeng-mode/references/) にあります。
 
-ハーネスと Ddolmeng モードは、どちらも `ddolmeng` という名前のコマンドを持っています。一台のマシンにはどちらか一方だけを入れるか、ハーネスを `bun src/cli.ts` で呼んで `ddolmeng` は Ddolmeng モードに譲ってください。ハーネス自身のプロンプトは `src/cli.ts` のフルパスで自分を呼ぶので、ハーネスが立てたエージェントは PATH 上の `ddolmeng` がどちらであっても影響を受けません。
+ハーネスと Ddolmeng モードは、どちらも `ddolmeng` という名前のコマンドを持っています。`install.sh` で入れると PATH 上の `ddolmeng` は Ddolmeng モードのもので、ハーネスのコマンドは同じチェックアウトのハーネスに渡します: `up`、`role`、`start`、`report`、`ready`、`duty`、`review`、`verify`、`merge`、`done`、`status`、そしてロール・lane・ペイン宛ての `send`（`send slack|telegram|discord` は Ddolmeng モードのまま）。`bun src/cli.ts` で呼んでも構いません。ハーネス自身のプロンプトは `src/cli.ts` のフルパスで自分を呼ぶので、ハーネスが立てたエージェントは PATH 上の `ddolmeng` がどちらであっても影響を受けません。
 
 ## これは何ではないか
 
