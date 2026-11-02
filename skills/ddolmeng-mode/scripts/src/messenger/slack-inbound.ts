@@ -16,13 +16,7 @@ type Counted = { readonly id: string; readonly has_unreads?: boolean; readonly m
 
 export type InboundOptions = { readonly selfUserId: string; readonly threadsViewLimit?: number };
 
-// Slack reports a channel as unread until a human reads it there, and nothing in this poll can mark it
-// read. A caller that polls in a loop keeps this between calls, so one unread channel is reported when it
-// appears or its mention count changes, instead of waking the lead again on every poll.
-export type InboundState = { readonly unread: Map<string, string> };
-export const newInboundState = (): InboundState => ({ unread: new Map() });
-
-export const pollSlackInbound = async (slack: Slack, ledger: ThreadLedger, opts: InboundOptions, state?: InboundState): Promise<Inbound[]> => {
+export const pollSlackInbound = async (slack: Slack, ledger: ThreadLedger, opts: InboundOptions): Promise<Inbound[]> => {
   const out: Inbound[] = [];
   const seen = new Set<string>();
   const add = (i: Inbound) => {
@@ -56,18 +50,8 @@ export const pollSlackInbound = async (slack: Slack, ledger: ThreadLedger, opts:
   }
 
   const counts = (await slack.call("client.counts", {})) as { channels?: readonly Counted[]; ims?: readonly Counted[]; mpims?: readonly Counted[] };
-  const unread = new Map<string, string>();
   for (const c of [...(counts.ims ?? []), ...(counts.mpims ?? []), ...(counts.channels ?? []).filter((c) => (c.mention_count ?? 0) > 0)]) {
-    if (!(c.has_unreads || (c.mention_count ?? 0) > 0)) continue;
-    const mark = `${c.has_unreads ? 1 : 0}:${c.mention_count ?? 0}`;
-    unread.set(c.id, mark);
-    if (state?.unread.get(c.id) === mark) continue;
-    add({ source: "unread", channel: c.id, ts: "", text: `${c.mention_count ?? 0} mention(s), unread` });
-  }
-  if (state) {
-    // Rebuilt from this poll, so a channel read in Slack and later unread again is reported again.
-    state.unread.clear();
-    for (const [channel, mark] of unread) state.unread.set(channel, mark);
+    if (c.has_unreads || (c.mention_count ?? 0) > 0) add({ source: "unread", channel: c.id, ts: "", text: `${c.mention_count ?? 0} mention(s), unread` });
   }
   return out;
 };

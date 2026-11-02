@@ -6,15 +6,14 @@
   ],
   "ignorePanes": [],
   "leadPane": "<your herdr pane id, from: herdr pane current>",
-  "leadSession": "",
-  "leadCwd": "~/Documents/ddolmeng",
-  "resumeThread": "",
   "defaultCwd": "~/code/my-project",
   "agentCommand": [
     "omo",
+    "--model",
+    "{model}",
     "{prompt}"
   ],
-  "defaultModel": "",
+  "defaultModel": "anthropic/claude-opus-5-5",
   "launchKeywords": "ulw set goal and work",
   "sessionsDir": "~/.omo/agent/sessions",
   "nudgeAfterMin": 15,
@@ -35,30 +34,27 @@
   },
   "hooks": {
     "threadReply": [
-      "ddolmeng",
-      "send",
-      "discord",
-      "--to",
+      "my-messenger",
+      "reply",
+      "--thread",
       "{thread}",
       "--text",
-      "{text}",
-      "--reply-latest"
+      "{text}"
     ],
     "threadDone": [
-      "/usr/bin/true",
+      "my-messenger",
+      "set-status",
+      "--thread",
       "{thread}",
+      "--status",
+      "done",
+      "--note",
       "{text}"
     ],
     "transcribe": [
-      "bun",
-      "~/.ddolmeng/soniox-stt.ts",
+      "my-stt",
+      "--file",
       "{file}"
     ]
-  },
-  "discord": {
-    "ownerId": "",
-    "guildId": "",
-    "dmChannelId": "",
-    "catchupMs": 120000
   }
 }

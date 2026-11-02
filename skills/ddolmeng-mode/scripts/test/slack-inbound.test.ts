@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import type { Http, HttpRequest, HttpResponse } from "../src/messenger/http.ts";
 import { Slack } from "../src/messenger/slack.ts";
-import { newInboundState, pollSlackInbound } from "../src/messenger/slack-inbound.ts";
+import { pollSlackInbound } from "../src/messenger/slack-inbound.ts";
 import { ThreadLedger } from "../src/messenger/thread-ledger.ts";
 import { fakeClock, withState } from "./fakes.ts";
 
@@ -69,38 +69,6 @@ test("unread replies from the threads view and DMs with unreads are surfaced, ea
   w.counts = { channels: [{ id: "C9", has_unreads: true, mention_count: 0 }, { id: "C8", has_unreads: true, mention_count: 2 }], ims: [{ id: "D1", has_unreads: true, mention_count: 1 }], mpims: [] };
   const got = await pollSlackInbound(slack, ledger, { selfUserId: SELF });
   expect(got.map((g) => `${g.source}:${g.channel}:${g.ts}`)).toEqual(["threads-view:C3:11.1", "unread:D1:", "unread:C8:"]);
-});
-
-test("an unread channel is reported when its unread state changes, not on every poll", async () => {
-  const { w, slack, ledger } = setup("unread-state");
-  const opts = { selfUserId: SELF };
-  const state = newInboundState();
-  const counts = (has_unreads: boolean, mention_count: number) => ({ channels: [], ims: [{ id: "D1", has_unreads, mention_count }], mpims: [] });
-  w.counts = counts(true, 1);
-  expect((await pollSlackInbound(slack, ledger, opts, state)).map((g) => `${g.source}:${g.channel}`)).toEqual(["unread:D1"]);
-  // Slack keeps reporting the channel as unread until someone reads it, so a second poll is not news.
-  expect(await pollSlackInbound(slack, ledger, opts, state)).toEqual([]);
-  // A new mention in the same channel is news again.
-  w.counts = counts(true, 2);
-  expect((await pollSlackInbound(slack, ledger, opts, state)).map((g) => g.channel)).toEqual(["D1"]);
-  // Read in Slack, then unread again: reported again.
-  w.counts = counts(false, 0);
-  expect(await pollSlackInbound(slack, ledger, opts, state)).toEqual([]);
-  w.counts = counts(true, 0);
-  expect((await pollSlackInbound(slack, ledger, opts, state)).map((g) => g.channel)).toEqual(["D1"]);
-});
-
-test("a thread another process recorded is still watched after this one saves", async () => {
-  const file = join(state.dir, "concurrent.json");
-  const loop = new ThreadLedger(file);
-  await loop.record("C1", "100.000100", "100.000100");
-  // A `ddolmeng send slack` run in another process records the thread it just posted in,
-  // while the inbound loop above still holds the map it loaded at start.
-  await new ThreadLedger(file).record("C2", "200.000100", "200.000100");
-  await loop.markSeen("C1", "100.000100", "150.000100");
-  const after = await new ThreadLedger(file).list();
-  expect(after.map((t) => t.channel).sort()).toEqual(["C1", "C2"]);
-  expect(after.find((t) => t.channel === "C1")?.seenTs).toBe("150.000100");
 });
 
 test("the thread ledger survives a restart: a new process still watches threads posted before it", async () => {

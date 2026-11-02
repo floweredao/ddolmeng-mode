@@ -1,6 +1,7 @@
 import { fill } from "./config.ts";
-import { type FlowDeps, tellLane } from "./done-flow.ts";
-import { ackSeen, readScreen } from "./panes.ts";
+import type { FlowDeps } from "./done-flow.ts";
+import { checkPausedLane } from "./pause.ts";
+import { readScreen, sendVerified } from "./panes.ts";
 import { type Lane, statusOf } from "./registry.ts";
 
 export const lastReportLine = (screen: string, key: string): string | null => {
@@ -18,9 +19,7 @@ export const scrubForThread = (line: string, home: string): string =>
     .replace(/`/g, "'")
     .trim();
 
-export type SweepAct = { readonly kind: "nudged" | "posted" | "no-report" | "unacked" | "not-sent"; readonly lane: string; readonly detail: string };
-
-const ACK_AFTER_MS = 3 * 60_000;
+export type SweepAct = { readonly kind: "nudged" | "posted" | "no-report" | "pending-report" | "stale-report" | "working-while-paused"; readonly lane: string; readonly detail: string };
 
 const lastHeard = (lane: Lane): number => lane.lastReplyAt ?? Date.parse(lane.openedAt);
 
@@ -28,35 +27,44 @@ export const freshnessTick = async (deps: FlowDeps, home: string): Promise<Sweep
   const acts: SweepAct[] = [];
   const now = deps.clock.now();
   for (const lane of await deps.registry.open()) {
+    if (statusOf(lane) === "paused") {
+      const checked = await checkPausedLane(deps, lane);
+      if (checked && checked.lane.lastFreshnessNote !== "working-while-paused") {
+        // Reported once per working stretch (the note clears when the lane goes idle), so the lead can ask; it stays paused.
+        await deps.registry.write({ ...checked.lane, lastFreshnessNote: "working-while-paused" });
+        acts.push({ kind: "working-while-paused", lane: lane.key, detail: "paused lane is working on two ticks; left paused (resume is ddolmeng resume only)" });
+      }
+      continue;
+    }
     if (statusOf(lane) !== "working" || !lane.pane) continue;
     const heard = lastHeard(lane);
     const silentMin = Math.round((now - heard) / 60_000);
     let current = lane;
-    const msg = current.lastMsg;
-    if (msg && !msg.acked && !msg.flagged && now - msg.at >= ACK_AFTER_MS) {
-      const problem: SweepAct | null = !msg.ok
-        ? { kind: "not-sent", lane: lane.key, detail: `${msg.id} ${msg.reason ?? ""}`.trim() }
-        : ackSeen(await readScreen(deps.run, lane.pane, 200), msg.id) ? null : { kind: "unacked", lane: lane.key, detail: `${msg.id} no ACK after ${Math.round((now - msg.at) / 60_000)} min` };
-      if (problem) acts.push(problem);
-      current = { ...current, lastMsg: { ...msg, ...(problem ? { flagged: true } : { acked: true }) } };
-      await deps.registry.write(current);
-    }
     if (silentMin >= deps.config.nudgeAfterMin && (current.lastNudgeAt ?? 0) < heard) {
-      await tellLane(deps, current, `[LEAD] your work thread has had no update for ${silentMin} min. Post a 1-2 sentence progress line (done since last, next) and keep its status true.`);
-      current = { ...((await deps.registry.read(lane.key)) ?? current), lastNudgeAt: now };
+      const delivery = await sendVerified(deps.run, deps.clock, lane.pane, `[LEAD] your work thread has had no update for ${silentMin} min. Post a 1-2 sentence progress line (done since last, next) and keep its status true.`);
+      current = { ...current, lastNudgeAt: now };
       await deps.registry.write(current);
-      acts.push({ kind: "nudged", lane: lane.key, detail: `${silentMin} min silent` });
+      acts.push({ kind: "nudged", lane: lane.key, detail: `${silentMin} min silent, delivery ${delivery}` });
     }
     const hook = deps.config.hooks.threadReply;
     if (silentMin >= deps.config.postAfterMin && hook && lane.thread !== "none" && (current.lastAutoReplyAt ?? 0) < heard) {
       const report = lastReportLine(await readScreen(deps.run, lane.pane, 200), lane.key);
-      if (!report) {
-        acts.push({ kind: "no-report", lane: lane.key, detail: "pane has no [REPORT] line" });
+      // The two reads are a full loop interval apart: a line counts only once it is still there on the next tick.
+      const seenBefore = current.lastSeenReport;
+      current = { ...current, lastSeenReport: report ?? undefined };
+      let hold: { kind: SweepAct["kind"]; detail: string } | null = null;
+      if (!report) hold = { kind: "no-report", detail: "pane has no [REPORT] line" };
+      else if (report !== seenBefore) hold = { kind: "pending-report", detail: "a new [REPORT] line; posting once it holds on the next tick" };
+      else if (report === current.lastPostedReport) hold = { kind: "stale-report", detail: "the last [REPORT] line was already posted" };
+      if (hold) {
+        const note = `${hold.kind}|${hold.detail}|${report ?? ""}`;
+        if (note !== current.lastFreshnessNote) acts.push({ kind: hold.kind, lane: lane.key, detail: hold.detail });
+        await deps.registry.write({ ...current, lastFreshnessNote: note });
         continue;
       }
-      const text = `Progress (from the lane's last report): ${scrubForThread(report, home)}`;
+      const text = `Progress (from the lane's last report): ${scrubForThread(report ?? "", home)}`;
       await deps.run(fill(hook, { thread: lane.thread, text, key: lane.key }));
-      await deps.registry.write({ ...current, lastAutoReplyAt: now });
+      await deps.registry.write({ ...current, lastAutoReplyAt: now, lastPostedReport: report ?? undefined, lastFreshnessNote: undefined });
       acts.push({ kind: "posted", lane: lane.key, detail: text });
     }
   }

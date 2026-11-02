@@ -1,15 +1,12 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
 import { Discord, discordPresence } from "../src/messenger/discord.ts";
-import { fetchHttp, type Http, type HttpRequest, type HttpResponse, MessengerError, UnsafeMessageError } from "../src/messenger/http.ts";
+import { type Http, type HttpRequest, type HttpResponse, MessengerError, UnsafeMessageError } from "../src/messenger/http.ts";
 import { Slack } from "../src/messenger/slack.ts";
 import { slackPresence } from "../src/messenger/slack-presence.ts";
 import { htmlTable, startThinking, Telegram, THINKING } from "../src/messenger/telegram.ts";
 import { typingWhile } from "../src/messenger/typing.ts";
-import { transcribe, transcribeDownload, TranscriptionError } from "../src/messenger/voice.ts";
+import { transcribe, TranscriptionError } from "../src/messenger/voice.ts";
 import { fakeClock } from "./fakes.ts";
 
 type Script = (req: HttpRequest, n: number) => HttpResponse;
@@ -35,73 +32,6 @@ const fakeTimers = () => {
     fire: () => { for (const cb of live) cb(); },
   };
 };
-
-test("an error page that is not JSON becomes a MessengerError with the status, not a SyntaxError", async () => {
-  const html = (): HttpResponse => ({ status: 502, headers: {}, body: "<html><body>502 Bad Gateway</body></html>" });
-  const { clock } = sleeps();
-  const tg = new Telegram(fakeHttp(html).http, clock, "t", "https://tg.test");
-  await expect(tg.send({ chatId: 1 }, "hi")).rejects.toThrow(new MessengerError("telegram sendMessage: 502", 502));
-  const slack = new Slack(fakeHttp(html).http, clock, { token: "t" }, "https://slack.test");
-  await expect(slack.post("C1", "hi")).rejects.toThrow(new MessengerError("slack chat.postMessage: 502", 502));
-});
-
-test("a send that gets a 5xx is retried once, not five times, so a message the server already took is posted at most twice", async () => {
-  const { clock } = sleeps();
-  const failing = fakeHttp(() => ({ status: 502, headers: {}, body: "bad gateway" }));
-  await expect(new Discord(failing.http, clock, "t", "https://dc.test").send("C1", "hi")).rejects.toBeInstanceOf(MessengerError);
-  expect(failing.seen).toHaveLength(2);
-  const slack = fakeHttp(() => ({ status: 503, headers: {}, body: "" }));
-  await expect(new Slack(slack.http, clock, { token: "t" }, "https://slack.test").post("C1", "hi")).rejects.toBeInstanceOf(MessengerError);
-  expect(slack.seen).toHaveLength(2);
-});
-
-test("a read that gets a 5xx keeps the full backoff, and a rate-limited send still waits and retries", async () => {
-  const { clock, waited } = sleeps();
-  const reads = fakeHttp(() => ({ status: 502, headers: {}, body: "" }));
-  await expect(new Discord(reads.http, clock, "t", "https://dc.test").recent("C1")).rejects.toBeInstanceOf(MessengerError);
-  expect(reads.seen).toHaveLength(5);
-  const limited = fakeHttp((_, n) => (n <= 3 ? ok({ retry_after: 2 }, 429) : ok({ id: "M1" })));
-  waited.length = 0;
-  expect(await new Discord(limited.http, clock, "t", "https://dc.test").send("C1", "hi")).toBe("M1");
-  expect(limited.seen).toHaveLength(4);
-  expect(waited).toEqual([2000, 2000, 2000]);
-});
-
-test("a Discord send carries one nonce with enforce_nonce, the same on its retry, so Discord drops the duplicate", async () => {
-  const { clock } = sleeps();
-  const h = fakeHttp((_, n) => (n === 1 ? { status: 504, headers: {}, body: "" } : ok({ id: "M1" })));
-  expect(await new Discord(h.http, clock, "t", "https://dc.test").send("C1", "hi")).toBe("M1");
-  const bodies = h.seen.map((r) => JSON.parse(String(r.body)) as { nonce?: string; enforce_nonce?: boolean });
-  expect(bodies).toHaveLength(2);
-  expect(bodies[0]?.nonce).toMatch(/^.{1,25}$/);
-  expect(bodies[1]?.nonce).toBe(bodies[0]?.nonce);
-  expect(bodies.every((b) => b.enforce_nonce === true)).toBe(true);
-});
-
-test("a request that is accepted and never answered is aborted at its deadline, not left pending", async () => {
-  const sockets: { end: () => void }[] = [];
-  const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: (socket) => { sockets.push(socket); } } });
-  try {
-    const started = Date.now();
-    const failed = await fetchHttp({ method: "GET", url: `http://127.0.0.1:${server.port}/`, timeoutMs: 200 }).catch((e: unknown) => e);
-    expect((failed as Error).name).toBe("TimeoutError");
-    expect(Date.now() - started).toBeLessThan(3_000);
-  } finally {
-    for (const socket of sockets) socket.end();
-    server.stop(true);
-  }
-});
-
-test("a server that answers is unaffected by the deadline", async () => {
-  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("pong", { headers: { "X-Probe": "1" } }) });
-  try {
-    const res = await fetchHttp({ method: "GET", url: `http://127.0.0.1:${server.port}/` });
-    expect(res).toMatchObject({ status: 200, body: "pong" });
-    expect(res.headers["x-probe"]).toBe("1");
-  } finally {
-    await server.stop(true);
-  }
-});
 
 test("a Slack post that hits the rate limit waits retry-after seconds, retries, and lands in the thread", async () => {
   const { http, seen } = fakeHttp((_, n) => (n === 1 ? ok({ ok: false, error: "ratelimited" }, 429, { "retry-after": "3" }) : ok({ ok: true, channel: "C1", ts: "111.222" })));
@@ -175,25 +105,8 @@ test("Discord messages are sent without pinging anyone and edited in place; thre
   await dc.edit("C1", "M1", "hello again");
   expect(await dc.startThread("C1", "M1", "[working] fix login")).toBe("T1");
   await dc.setThread("T1", { name: "[done] fix login", archived: true });
-  expect(JSON.parse(String(seen[0]?.body)).allowed_mentions).toEqual({ parse: [], replied_user: false });
+  expect(JSON.parse(String(seen[0]?.body)).allowed_mentions).toEqual({ parse: [] });
   expect(seen.map((r) => `${r.method} ${r.url.replace("https://discord.com/api/v10", "")}`)).toEqual(["POST /channels/C1/messages", "PATCH /channels/C1/messages/M1", "POST /channels/C1/messages/M1/threads", "PATCH /channels/T1"]);
-});
-
-test("a Discord reply to the owner's latest message carries message_reference without a ping; threads open in a channel with the owner added", async () => {
-  const { http, seen } = fakeHttp((req) => {
-    if (req.method === "GET") return ok([{ id: "M9", author: { id: "bot" } }, { id: "M8", author: { id: "owner" } }, { id: "M7", author: { id: "owner" } }]);
-    return ok({ id: req.url.endsWith("/threads") ? "T2" : "M10" });
-  });
-  const dc = new Discord(http, sleeps().clock, "b");
-  const latest = await dc.latestFrom("C1", "owner");
-  expect(latest).toBe("M8");
-  await dc.send("C1", "on it", latest);
-  expect(JSON.parse(String(seen[1]?.body))).toEqual({ content: "on it", allowed_mentions: { parse: [], replied_user: false }, message_reference: { message_id: "M8", fail_if_not_exists: false }, nonce: expect.any(String), enforce_nonce: true });
-  expect(await dc.createThread("C1", "new job", ["owner"])).toBe("T2");
-  expect(JSON.parse(String(seen[2]?.body))).toEqual({ name: "new job", type: 11, auto_archive_duration: 10080 });
-  await dc.react("C1", "M8");
-  await dc.unreact("C1", "M8");
-  expect(seen.slice(3).map((r) => `${r.method} ${r.url.replace("https://discord.com/api/v10", "")}`)).toEqual(["PUT /channels/T2/thread-members/owner", "PUT /channels/C1/messages/M8/reactions/%F0%9F%91%80/@me", "DELETE /channels/C1/messages/M8/reactions/%F0%9F%91%80/@me"]);
 });
 
 test("the typing indicator is sent at once, repeats while work runs, and stops when it ends even on failure", async () => {
@@ -215,23 +128,6 @@ test("a voice note becomes text through the configured hook, and a failing or em
   expect(calls[0]).toEqual(["stt", "--file", "/tmp/v 1.ogg"]);
   await expect(transcribe(async () => ({ code: 0, out: "", err: "" }), ["stt", "{file}"], "/a.ogg")).rejects.toBeInstanceOf(TranscriptionError);
   await expect(transcribe(run, undefined, "/a.ogg")).rejects.toBeInstanceOf(TranscriptionError);
-});
-
-test("a downloaded voice note is deleted after transcription, whether it succeeds or fails", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "ddolmeng-voice-test-"));
-  try {
-    const path = join(dir, "voice.ogg");
-    const seen: boolean[] = [];
-    const ok = async (argv: readonly string[]) => { seen.push(await Bun.file(argv[1] ?? "").exists()); return { code: 0, out: "ship it", err: "" }; };
-    expect(await transcribeDownload(ok, ["stt", "{file}"], new Uint8Array([1, 2, 3]), path)).toBe("ship it");
-    expect(seen).toEqual([true]);
-    expect(await Bun.file(path).exists()).toBe(false);
-    const failing = async () => ({ code: 1, out: "", err: "no model" });
-    await expect(transcribeDownload(failing, ["stt", "{file}"], new Uint8Array([1]), path)).rejects.toBeInstanceOf(TranscriptionError);
-    expect(await Bun.file(path).exists()).toBe(false);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
 
 test("Slack presence opens one client-type socket with the cookie, then only tickles it; release closes it and sets away", async () => {

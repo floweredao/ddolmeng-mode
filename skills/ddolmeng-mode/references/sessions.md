@@ -10,7 +10,7 @@ ddolmeng launch fix-login --title "Fix the login redirect loop" \
   --thread "telegram:<chat>/<topic>" --model anthropic/claude-opus-5-5
 ```
 
-`launch` checks the key and the `Done =` line, appends a footer to the brief (replacing the footer of an earlier launch, so a relaunched brief names only the new key and Done line), opens a tab in `laneWorkspace`, starts the agent, and after 20 seconds reads the pane for startup errors (missing module, no API key, rate limit, quota). On `STARTUP_ERROR`, relaunch on another model.
+`launch` checks the key and the `Done =` line, appends a footer to the brief, opens a tab in `laneWorkspace`, starts the agent, and after 20 seconds checks the start: `STARTUP_ERROR` on a known failure (missing module, no API key, rate limit, quota), `STARTUP_OK` only when herdr reports the agent idle or working, `STARTUP_UNCONFIRMED` otherwise. On `STARTUP_ERROR`, relaunch on another model; on `STARTUP_UNCONFIRMED`, look at the pane before doing anything else.
 
 Write the brief like a careful prompt:
 
@@ -67,14 +67,14 @@ When the owner writes in a closed lane's thread, reopen its recorded session in 
 
 ## Messaging a session
 
-Send with `ddolmeng tell <key> --text T` (the done flow and the freshness nudge use the same path, `sendVerified`). It:
+Before you type into a pane:
 
-1. refuses a pane that runs no agent (a shell, a stopped agent) or whose herdr agent state is not `idle`, `working` or `done`: `blocked` means an approval or question prompt is open, `unknown` a startup screen or a dead agent;
-2. refuses when the input line is not empty, so it never appends to text someone is typing;
-3. sends once, as one argument, with a unique id appended: `[msg:<id>]`;
-4. reads the pane again. If the text is still on the input line it re-checks the agent state and presses Enter one more time at most; it never resends and never keeps pressing Enter. A refusal prints `NOT_SENT <key> <id> <reason>` (exit 2); read the pane and decide yourself.
+1. check it runs a live agent (`herdr pane process-info --pane <id>`), not a shell, a stopped agent or a startup screen;
+2. read it (`herdr pane read <id> --source recent-unwrapped --lines 40`) and confirm the input line is empty and no approval or question prompt is open;
+3. send once, as one argument (the scripts' `sendVerified` does this);
+4. confirm delivery from a state change: the pane's `agent_status` moving to working, or the message showing up in the session record. Never press Enter again because of what the screen shows; if no change shows up, treat the send as unconfirmed.
 
-Exit code 0 and echoed input are not proof the agent got the message. The lane footer tells every lane to answer `ACK <id>` first. `ddolmeng freshness` reads the pane 3 minutes after each message and prints `UNACKED <key> <id>` once when no ACK line is there (or `NOT-SENT` when the send was refused). Treat that as "not received": look at the pane, never resend blindly.
+Exit code 0 and echoed input are not proof the agent got the message. A reply from the session, or its record of handling the message, is.
 
 ## Watching
 

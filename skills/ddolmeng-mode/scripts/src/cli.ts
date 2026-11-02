@@ -2,30 +2,26 @@
 import { parseArgs } from "node:util";
 
 import { loadConfig } from "./config.ts";
-import { deadPaneTick } from "./dead-panes.ts";
-import { claimDone, closeLane, type FlowDeps, objectDone, tellLane, watchTick } from "./done-flow.ts";
+import { deadPaneTick, newDeadPaneState } from "./dead-panes.ts";
+import { claimDone, closeLane, type FlowDeps, objectDone, watchTick } from "./done-flow.ts";
 import { freshnessTick } from "./freshness.ts";
 import { acquireSlot, pidAlive, releaseSlot } from "./heavy-slot.ts";
 import { guardTick, sampleHost } from "./host-guard.ts";
 import { adoptLane, launchLane, LaunchError } from "./launch.ts";
+import { pauseLane, resumeLane } from "./pause.ts";
 import { Registry, statusOf } from "./registry.ts";
 import { realClock, run } from "./run.ts";
 import { syncRegistry } from "./sync.ts";
 import { canLaunch } from "./routing.ts";
 import { fetchHttp, MessengerError, UnsafeMessageError } from "./messenger/http.ts";
 import { Slack } from "./messenger/slack.ts";
-import { newInboundState, pollSlackInbound } from "./messenger/slack-inbound.ts";
+import { pollSlackInbound } from "./messenger/slack-inbound.ts";
 import { ThreadLedger } from "./messenger/thread-ledger.ts";
 import { slackPresence } from "./messenger/slack-presence.ts";
 import { Telegram } from "./messenger/telegram.ts";
-import { Discord, discordId, discordPresence } from "./messenger/discord.ts";
-import { GATEWAY_URL, startInbound, type GatewayConn } from "./messenger/discord-gateway.ts";
-import { kakaoSend } from "./kakao/send.ts";
-import { appleWatch } from "./apple-watch.ts";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { Discord, discordPresence } from "./messenger/discord.ts";
 import { realTimers } from "./messenger/typing.ts";
-import { transcribe, transcribeDownload, TranscriptionError } from "./messenger/voice.ts";
+import { transcribe, TranscriptionError } from "./messenger/voice.ts";
 
 const USAGE = `ddolmeng <command> [options]
 
@@ -34,28 +30,21 @@ const USAGE = `ddolmeng <command> [options]
   sync   [--write]                     registry vs live panes; read-only unless --write
   claim-done [<key>] --evidence TEXT  key defaults to the lane registered for $HERDR_PANE_ID
   object-done <key> --reason TEXT [--reason TEXT ...]
-  tell   <key> --text TEXT             message a lane once, after checking its pane takes input; the lane answers ACK <id>
-  close  <key> [--note TEXT]           close now (Done signals live, no unpushed work)
+  close  <key> [--note TEXT]           close now (Done signals must read back live)
+  pause  <key> [--note TEXT]           the owner said wait: goal paused (read back), running turn stopped, no nudges; exit 3 if unconfirmed
+  resume <key> [--note TEXT]           undo pause: goal resumed (read back), lane back to its earlier status
   watch                                long-running: emits LANE_* lines every 30 s
   freshness [--loop MIN]               nudge silent lanes, post their last report via hooks.threadReply
   dead-panes [--loop MIN]              print DEAD_PANE <id> for stopped agent panes
   guard [--loop MIN]                   host load, memory, disk and pane-count alerts
   heavy <label> -- <command ...>       run a heavy command when a slot is free and load is low
   can-launch                           exit 0 if the host has room for a new lane, else print why and exit 4
-  send <slack|telegram|discord> --to TARGET --text TEXT [--thread ID] [--edit ID] [--reply-latest | --reply-to MSG]
-                                       post or edit a message (tokens from DDOLMENG_SLACK_TOKEN, DDOLMENG_TELEGRAM_TOKEN, DDOLMENG_DISCORD_TOKEN);
-                                       discord: --reply-latest replies to the owner's newest message there, a literal \n becomes a newline
-  thread discord --channel ID --name N  create a public thread in a channel, add the owner, print its id
-  react discord --channel ID --msg ID [--remove]  add (or remove) the eyes reaction
+  send <slack|telegram|discord> --to TARGET --text TEXT [--thread ID] [--edit ID]
+                                       post or edit a message (tokens from DDOLMENG_SLACK_TOKEN, DDOLMENG_TELEGRAM_TOKEN, DDOLMENG_DISCORD_TOKEN)
   presence <slack|discord>             keep the account shown as online until stopped
   transcribe <audio-file>              run hooks.transcribe and print the text
   inbound slack [--loop MIN]           print INBOUND lines: unread thread replies (threads view), replies in threads
-                                       the Ddolmeng posted in (any helper), DMs and channels with unread mentions
-  inbound discord [--dry]              gateway + REST catch-up: INBOUND/PRESENCE_* lines for the owner's messages
-  kakao-filter [--db F] [--config F]   stdin filter for lazykatok watch jsonl: prints KAKAO_WAKE lines
-  kakao-send --chat ID --text TEXT     send one KakaoTalk message through lazykatok (no retry)
-  apple-watch [--once]                 APPLE_EVENT lines for due reminders, upcoming events, new or changed notes
-  wait-until <ISO time>                return at that time (sleeps in 20 s steps, so a Mac waking from sleep is on time)`;
+                                       the Ddolmeng posted in (any helper), DMs and channels with unread mentions`;
 
 const die = (message: string, code = 1): never => {
   console.error(message);
@@ -66,18 +55,6 @@ const config = await loadConfig();
 const deps: FlowDeps = { run, clock: realClock, registry: new Registry(config.stateDir), config };
 const [command = "", ...rest] = process.argv.slice(2);
 
-// DDOLMENG_DISCORD_TOKEN, else the bot token agent-messenger stored at login (no token is kept in this repo).
-const discordToken = async (): Promise<string> => {
-  if (process.env.DDOLMENG_DISCORD_TOKEN) return process.env.DDOLMENG_DISCORD_TOKEN;
-  const file = Bun.file(join(process.env.HOME ?? "", ".config", "agent-messenger", "discordbot-credentials.json"));
-  if (await file.exists()) {
-    const c = (await file.json()) as { current?: { bot_id?: string }; bots?: Record<string, { token?: string }> };
-    const t = c.bots?.[c.current?.bot_id ?? ""]?.token;
-    if (t) return t;
-  }
-  return die("no Discord bot token: set DDOLMENG_DISCORD_TOKEN or log in with agent-messenger (discordbot)");
-};
-
 const flags = parseArgs({
   args: rest,
   allowPositionals: true,
@@ -87,8 +64,6 @@ const flags = parseArgs({
     model: { type: "string" }, cwd: { type: "string" }, pane: { type: "string" }, evidence: { type: "string" },
     reason: { type: "string", multiple: true }, note: { type: "string" }, write: { type: "boolean" }, loop: { type: "string" },
     to: { type: "string" }, text: { type: "string" }, edit: { type: "string" },
-    "reply-latest": { type: "boolean" }, "reply-to": { type: "string" }, channel: { type: "string" }, name: { type: "string" },
-    msg: { type: "string" }, remove: { type: "boolean" }, dry: { type: "boolean" }, once: { type: "boolean" }, chat: { type: "string" },
   },
 });
 const opt = (name: string): string | undefined => {
@@ -144,17 +119,17 @@ try {
       console.log(await objectDone(deps, await lane(key ?? die("object-done needs a lane key")), reasons));
       break;
     }
-    case "tell": {
-      const l = await lane(key ?? die("tell needs a lane key"));
-      if (!l.pane) die(`lane ${l.key} has no pane`);
-      const r = await tellLane(deps, l, need("text"));
-      console.log(r.ok ? `TOLD ${l.key} ${r.id}` : `NOT_SENT ${l.key} ${r.id} ${r.reason ?? ""}`);
-      process.exit(r.ok ? 0 : 2);
-    }
     case "close": {
       const r = await closeLane(deps, await lane(key ?? die("close needs a lane key")), opt("note") ?? "closed by the lead");
       for (const line of r.lines) console.log(line);
       process.exit(r.closed ? 0 : 2);
+    }
+    case "pause":
+    case "resume": {
+      const act = command === "pause" ? pauseLane : resumeLane;
+      const r = await act(deps, await lane(key ?? die(`${command} needs a lane key`)), opt("note") ?? `${command}d by the lead`);
+      for (const line of r.lines) console.log(line);
+      process.exit(r.code);
     }
     case "watch":
       console.log("LANE_WATCH_READY");
@@ -169,8 +144,9 @@ try {
       break;
     case "dead-panes": {
       const seen = new Set<string>();
+      const paneState = newDeadPaneState();
       await every(loopMin, async () => {
-        for (const line of await deadPaneTick(run, config, seen, new Date().toISOString().slice(0, 13))) console.log(line);
+        for (const line of await deadPaneTick(run, config, seen, new Date().toISOString().slice(0, 13), paneState)) console.log(line);
       });
       break;
     }
@@ -219,51 +195,10 @@ try {
         if (edit) await tg.edit(target, Number(edit), text);
         else console.log(`SENT ${await tg.send(target, text)}`);
       } else if (platform === "discord") {
-        const dc = new Discord(fetchHttp, realClock, await discordToken());
-        const channel = discordId(thread ?? to);
-        const body = text.replaceAll("\\n", "\n");
-        if (edit) await dc.edit(channel, edit, body);
-        else {
-          const owner = config.discord.ownerId;
-          if (flags.values["reply-latest"] && !owner) die("--reply-latest needs discord.ownerId in the config");
-          const replyTo = opt("reply-to") || (flags.values["reply-latest"] ? await dc.latestFrom(channel, owner) : undefined);
-          console.log(`SENT ${await dc.send(channel, body, replyTo)}`);
-        }
+        const dc = new Discord(fetchHttp, realClock, token("DDOLMENG_DISCORD_TOKEN"));
+        if (edit) await dc.edit(to, edit, text);
+        else console.log(`SENT ${await dc.send(thread ?? to, text)}`);
       } else die(`unknown platform ${platform}`);
-      break;
-    }
-    case "thread": {
-      if (key !== "discord") die("thread supports discord");
-      const dc = new Discord(fetchHttp, realClock, await discordToken());
-      const owner = config.discord.ownerId;
-      console.log(await dc.createThread(discordId(need("channel")), need("name"), owner ? [owner] : []));
-      break;
-    }
-    case "react": {
-      if (key !== "discord") die("react supports discord");
-      const dc = new Discord(fetchHttp, realClock, await discordToken());
-      const [ch, msg] = [discordId(need("channel")), need("msg")];
-      if (flags.values.remove) await dc.unreact(ch, msg);
-      else await dc.react(ch, msg);
-      console.log(flags.values.remove ? "UNREACTED" : "REACTED");
-      break;
-    }
-    case "kakao-filter": {
-      const { main } = await import("./kakao/filter.ts");
-      await main(rest);
-      break;
-    }
-    case "kakao-send":
-      console.log(JSON.stringify(await kakaoSend(run, need("chat"), need("text"))));
-      break;
-    case "apple-watch":
-      await appleWatch(config.stateDir, Boolean(flags.values.once));
-      break;
-    case "wait-until": {
-      const target = Date.parse(key ?? "");
-      if (!Number.isFinite(target)) die("usage: ddolmeng wait-until <ISO time, e.g. 2026-10-28T07:00:00+09:00>");
-      for (let left = target - Date.now(); left > 0; left = target - Date.now()) await Bun.sleep(Math.min(left, 20_000));
-      console.log(`WAITED_UNTIL ${new Date(target).toISOString()}`);
       break;
     }
     case "presence": {
@@ -277,7 +212,7 @@ try {
         console.log("PRESENCE_READY slack");
         await every(1, async () => console.log(`PRESENCE slack ${await p.hold()}`));
       } else if (key === "discord") {
-        const token = await discordToken();
+        const token = process.env.DDOLMENG_DISCORD_TOKEN ?? die("DDOLMENG_DISCORD_TOKEN is not set");
         discordPresence(() => {
           const ws = new WebSocket("wss://gateway.discord.gg/?v=10&encoding=json");
           let handler: (d: string) => void = () => {};
@@ -290,49 +225,14 @@ try {
       break;
     }
     case "inbound": {
-      if (key === "discord") {
-        const d = config.discord;
-        if (!d.ownerId) die("inbound discord needs discord.ownerId in the config");
-        const real = `${config.stateDir}/discord-seen.json`;
-        const dry = Boolean(flags.values.dry);
-        const seenFile = dry ? process.env.DDOLMENG_SEEN_FILE ?? "" : real;
-        if (dry && (!seenFile || seenFile === real)) die("--dry needs DDOLMENG_SEEN_FILE pointing at a private copy of the seen state");
-        const token = await discordToken();
-        const rest = new Discord(fetchHttp, realClock, token);
-        const url = process.env.DDOLMENG_GATEWAY_URL ?? GATEWAY_URL;
-        await startInbound({ token, ownerId: d.ownerId, guildId: d.guildId, dmChannelId: d.dmChannelId, catchupMs: Number(process.env.DDOLMENG_CATCHUP_MS ?? d.catchupMs), dry }, {
-          rest,
-          open: (): GatewayConn => {
-            const ws = new WebSocket(url);
-            return {
-              send: (s) => ws.send(s),
-              close: (code) => ws.close(code),
-              onMessage: (cb) => ws.addEventListener("message", (e) => cb(String(e.data))),
-              onClose: (cb) => ws.addEventListener("close", (e) => cb(e.code)),
-            };
-          },
-          timers: { setTimeout: (cb, ms) => setTimeout(cb, ms), clearTimeout: (h) => clearTimeout(h as Timer), setInterval: (cb, ms) => setInterval(cb, ms), clearInterval: (h) => clearInterval(h as Timer) },
-          now: () => Date.now(),
-          random: Math.random,
-          log: (line) => console.log(line),
-          seen: { read: () => Bun.file(seenFile).json(), write: async (v) => { await Bun.write(seenFile, JSON.stringify(v)); } },
-          transcribe: async (fileUrl, filename, id) => {
-            const path = join(tmpdir(), `ddolmeng-voice-${id}-${filename.replace(/[^\w.-]/g, "_")}`);
-            return transcribeDownload(run, config.hooks.transcribe, await fetch(fileUrl).then((r) => r.arrayBuffer()), path);
-          },
-        });
-        await new Promise(() => {});
-      }
-      if (key !== "slack") die("inbound supports slack or discord");
+      if (key !== "slack") die("inbound supports slack");
       const auth = { token: process.env.DDOLMENG_SLACK_TOKEN ?? die("DDOLMENG_SLACK_TOKEN is not set"), cookie: process.env.DDOLMENG_SLACK_COOKIE };
       const ledger = new ThreadLedger(`${config.stateDir}/slack-threads.json`);
       const slack = new Slack(fetchHttp, realClock, auth, undefined, ledger);
       const me = String((await slack.call("auth.test", {})).user_id ?? die("auth.test returned no user_id"));
       console.log("INBOUND_READY slack");
-      // Kept across polls, so an unread channel is reported when it appears or its count changes.
-      const inboundState = newInboundState();
       await every(loopMin, async () => {
-        for (const i of await pollSlackInbound(slack, ledger, { selfUserId: me }, inboundState)) console.log(`INBOUND ${i.source} ${i.channel} ${i.threadTs ?? "-"} ${i.ts || "-"} ${i.user ?? "-"} ${JSON.stringify((i.text ?? "").slice(0, 200))}`);
+        for (const i of await pollSlackInbound(slack, ledger, { selfUserId: me })) console.log(`INBOUND ${i.source} ${i.channel} ${i.threadTs ?? "-"} ${i.ts || "-"} ${i.user ?? "-"} ${JSON.stringify((i.text ?? "").slice(0, 200))}`);
       });
       break;
     }

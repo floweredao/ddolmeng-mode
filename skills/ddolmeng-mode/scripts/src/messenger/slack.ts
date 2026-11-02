@@ -1,8 +1,6 @@
 import type { Clock } from "../run.ts";
-import { guardText, type Http, jsonBody, MessengerError, withBackoff } from "./http.ts";
+import { guardText, type Http, MessengerError, withBackoff } from "./http.ts";
 import type { ThreadLedger } from "./thread-ledger.ts";
-
-export const UPLOAD_TIMEOUT_MS = 120_000;
 
 export type SlackAuth = { readonly token: string; readonly cookie?: string };
 export type Posted = { readonly channel: string; readonly ts: string };
@@ -26,7 +24,7 @@ export class Slack {
 
   async call(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
     const res = await withBackoff(this.http, this.clock, { method: "POST", url: `${this.base}/${method}`, headers: this.headers(true), body: JSON.stringify(params) });
-    const body = jsonBody<Record<string, unknown>>(res.body);
+    const body = JSON.parse(res.body || "{}") as Record<string, unknown>;
     if (res.status !== 200 || body.ok !== true) throw new MessengerError(`slack ${method}: ${String(body.error ?? res.status)}`, res.status, String(body.error ?? ""));
     if (this.ledger && method === "chat.postMessage" && typeof body.ts === "string") {
       const channel = String(body.channel ?? params.channel);
@@ -46,8 +44,7 @@ export class Slack {
 
   async upload(channel: string, filename: string, bytes: Uint8Array<ArrayBuffer>, threadTs?: string, title?: string): Promise<string> {
     const slot = await this.call("files.getUploadURLExternal", { filename, length: bytes.byteLength });
-    // Sending the bytes can legitimately take longer than a REST call, so it gets its own deadline.
-    const put = await withBackoff(this.http, this.clock, { method: "POST", url: String(slot.upload_url), body: bytes, timeoutMs: UPLOAD_TIMEOUT_MS });
+    const put = await withBackoff(this.http, this.clock, { method: "POST", url: String(slot.upload_url), body: bytes });
     if (put.status !== 200) throw new MessengerError(`slack upload: ${put.status}`, put.status);
     await this.call("files.completeUploadExternal", { files: [{ id: slot.file_id, title: title ?? filename }], channel_id: channel, ...(threadTs ? { thread_ts: threadTs } : {}) });
     return String(slot.file_id);

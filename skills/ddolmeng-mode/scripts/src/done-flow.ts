@@ -1,9 +1,9 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync } from "node:fs";
 
 import { type DdolmengConfig, fill } from "./config.ts";
 import { type Lane, type Registry, statusOf, withStatus } from "./registry.ts";
 import { type Clock, iso, type Runner } from "./run.ts";
-import { sendVerified, type SendResult } from "./panes.ts";
+import { sendVerified } from "./panes.ts";
 import { checkDone, type SignalIo } from "./signals.ts";
 
 export type FlowDeps = {
@@ -17,14 +17,6 @@ export type FlowDeps = {
 
 const signalIo = (deps: FlowDeps, lane: Lane): SignalIo => ({ cwd: lane.cwd ?? deps.config.defaultCwd, ...deps.signalIo });
 
-// Every lead-to-lane message goes through here, so the registry knows which id the lane still owes an ACK for.
-export const tellLane = async (deps: FlowDeps, lane: Lane, text: string): Promise<SendResult> => {
-  const r = await sendVerified(deps.run, deps.clock, lane.pane ?? "", text);
-  const latest = (await deps.registry.read(lane.key)) ?? lane;
-  await deps.registry.write({ ...latest, lastMsg: { id: r.id, at: deps.clock.now(), ok: r.ok, ...(r.reason ? { reason: r.reason } : {}) } });
-  return r;
-};
-
 const windowMs = (deps: FlowDeps): number => deps.config.closeAfterMin * 60_000;
 
 export const claimDone = async (deps: FlowDeps, lane: Lane, evidence: string): Promise<string> => {
@@ -32,7 +24,7 @@ export const claimDone = async (deps: FlowDeps, lane: Lane, evidence: string): P
   await deps.registry.write(withStatus(lane, "done-claimed", evidence, at, { claim: { at, evidence, emitted: false } }));
   if (lane.pane) {
     const closesAt = new Date(deps.clock.now() + windowMs(deps)).toISOString().slice(11, 16);
-    await tellLane(deps, lane, `[LEAD] done claim recorded for ${lane.key}: this lane closes automatically at ${closesAt}Z (${deps.config.closeAfterMin} minutes) unless the lead objects with reasons. Stay idle until then; an objection arrives here as [LEAD] not done.`);
+    await sendVerified(deps.run, deps.clock, lane.pane, `[LEAD] done claim recorded for ${lane.key}: this lane closes automatically at ${closesAt}Z (${deps.config.closeAfterMin} minutes) unless the lead objects with reasons. Stay idle until then; an objection arrives here as [LEAD] not done.`);
   }
   return `LANE_DONE_CLAIMED ${lane.key} ${lane.pane ?? "-"} ${evidence}`;
 };
@@ -40,22 +32,12 @@ export const claimDone = async (deps: FlowDeps, lane: Lane, evidence: string): P
 export const objectDone = async (deps: FlowDeps, lane: Lane, reasons: readonly string[]): Promise<string> => {
   const at = iso(deps.clock);
   await deps.registry.write(withStatus(lane, "not-done", reasons.join("; "), at, { objection: { at, reasons } }));
-  if (lane.pane) await tellLane(deps, lane, `[LEAD] not done: ${reasons.join("; ")}; keep working, claim again when fixed`);
+  if (lane.pane) await sendVerified(deps.run, deps.clock, lane.pane, `[LEAD] not done: ${reasons.join("; ")}; keep working, claim again when fixed`);
   return `LANE_NOT_DONE ${lane.key} ${reasons.join("; ")}`;
 };
 
-// git lists worktrees by their real path (/private/var/... on macOS), while a lane may record one through
-// a symlink (/var/...). Without resolving both, one worktree is checked and removed twice.
-const real = (path: string): string => {
-  try {
-    return realpathSync(path);
-  } catch {
-    return path;
-  }
-};
-
 export const discoverWorktrees = async (lane: Lane, run: Runner, extraRoots: readonly string[] = []): Promise<string[]> => {
-  const found = new Set<string>((lane.worktrees ?? []).map(real));
+  const found = new Set<string>(lane.worktrees ?? []);
   const ours = (name: string) => name === lane.key || name.startsWith(`${lane.key}-`);
   for (const root of new Set([lane.cwd ?? "", ...extraRoots].filter(Boolean))) {
     const r = await run(["git", "-C", root, "worktree", "list", "--porcelain"]);
@@ -63,7 +45,7 @@ export const discoverWorktrees = async (lane: Lane, run: Runner, extraRoots: rea
     let path = "";
     for (const line of r.out.split("\n")) {
       if (line.startsWith("worktree ")) path = line.slice(9);
-      else if (line.startsWith("branch ") && path !== root && (ours(line.split("/").pop() ?? "") || ours(path.split("/").pop() ?? ""))) found.add(real(path));
+      else if (line.startsWith("branch ") && path !== root && (ours(line.split("/").pop() ?? "") || ours(path.split("/").pop() ?? ""))) found.add(path);
     }
   }
   return [...found];
@@ -87,10 +69,6 @@ export const closeLane = async (deps: FlowDeps, lane: Lane, note: string): Promi
   const checks = await checkDone(lane.done, deps.run, signalIo(deps, lane));
   const lines = checks.map((c) => `SIGNAL ${c.ok ? "OK " : "NOT"} ${c.signal} -> ${c.detail}`);
   if (checks.some((c) => !c.ok)) return { closed: false, lines: [...lines, `REFUSED ${lane.key}: a Done signal is not live`] };
-  // git refuses to remove a dirty worktree, but not one whose commits reached no remote; on a detached HEAD
-  // removing it drops the commits' last reference. A direct close refuses here, as the automatic close does.
-  const blocked = await unpushedWork(deps, lane);
-  if (blocked.length) return { closed: false, lines: [...lines, ...blocked.map((b) => `REFUSED ${lane.key}: ${b}`)] };
   const cleanup: string[] = [];
   const hook = deps.config.hooks.threadDone;
   if (hook && lane.thread !== "none") {
@@ -99,10 +77,9 @@ export const closeLane = async (deps: FlowDeps, lane: Lane, note: string): Promi
   }
   if (lane.tab) cleanup.push((await deps.run(["herdr", "tab", "close", lane.tab])).code === 0 ? `tab ${lane.tab} closed` : `tab ${lane.tab} not closed`);
   else if (lane.pane) cleanup.push((await deps.run(["herdr", "pane", "close", lane.pane])).code === 0 ? `pane ${lane.pane} closed` : `pane ${lane.pane} not closed`);
-  // Removed through the worktree's own repository: a worktree of another repository than the lane's cwd
-  // (listed on the lane, or found under defaultCwd) is refused from cwd with "is not a working tree".
+  const root = lane.cwd ?? deps.config.defaultCwd;
   for (const wt of (await discoverWorktrees(lane, deps.run, [deps.config.defaultCwd])).filter(exists)) {
-    const r = await deps.run(["git", "-C", wt, "worktree", "remove", wt]);
+    const r = await deps.run(["git", "-C", root, "worktree", "remove", wt]);
     cleanup.push(r.code === 0 ? `worktree ${wt} removed` : `worktree ${wt} kept: ${r.err.slice(0, 120)}`);
   }
   const at = iso(deps.clock);
@@ -119,7 +96,7 @@ const settle = async (deps: FlowDeps, lane: Lane, evidence: string): Promise<str
   const verified = withStatus(lane, "verified-done", "Done signals read back live", iso(deps.clock));
   await deps.registry.write(verified);
   const result = await closeLane(deps, verified, `Done: ${evidence}`);
-  if (!result.closed) return objectDone(deps, (await deps.registry.read(lane.key)) ?? verified, result.lines.filter((l) => l.startsWith("SIGNAL NOT") || l.includes("unpushed work in ")));
+  if (!result.closed) return objectDone(deps, (await deps.registry.read(lane.key)) ?? verified, result.lines.filter((l) => l.startsWith("SIGNAL NOT")));
   return `LANE_CLOSED ${lane.key} ${result.lines.at(-1)?.split(" ").slice(2).join(" ") ?? ""}`;
 };
 

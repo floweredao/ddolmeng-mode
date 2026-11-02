@@ -1,213 +1,180 @@
-[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · **한국어**
-
 <p align="center">
   <img src="skills/ddolmeng-mode/assets/ddolmeng-avatar.png" alt="Ddolmeng" width="120">
 </p>
 
-# omo-ddolmeng-mode-experimental
+# ddolmeng-mode
 
-Ddolmeng 모드는 코딩 에이전트 세션 하나를 늘 켜져 있는 메신저 에이전트로 바꿉니다. 사용자는 텔레그램이나 디스코드에서 봇 하나와 이야기합니다. Ddolmeng은 일마다 herdr 탭에 에이전트 세션을 따로 띄워 맡기고, 자기가 띄운 세션을 모두 기억하며, 일이 정말 끝났을 때만 닫습니다. PR이 머지되고, 이슈가 닫히고, 버전이 배포된 다음에요.
+코딩 에이전트 세션 여러 개를 능동적으로 굴리는 하네스입니다. TypeScript 약 660줄이고, [herdr](https://github.com/herdrdev/herdr)와 [omo](https://github.com/code-yeongyu/oh-my-openagent) 위에서 돕니다.
 
-스킬(`skills/ddolmeng-mode/SKILL.md`와 references)과 bun + TypeScript로 만든 작은 CLI `ddolmeng`으로 구성됩니다. 아직 실험 단계라 거친 부분이 남아 있어요.
+[English](README.md) | 한국어 | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
-## 설치
+사람과 이야기하는 세션은 리드 하나입니다. 작업은 하나하나 레인(lane)으로 돌아갑니다. 레인은 자기 herdr 탭에 뜬 omo 세션 하나로, 글로 쓴 브리프를 받아 시작하고 증거가 붙은 READY로 끝납니다. 듀티(duty) 루프는 조용해진 레인을 찔러 보고, 그래도 안 되면 리드에게 올리고, 바쁜 pane에 갈 메시지는 읽을 수 있을 때까지 들고 있습니다. 머지는 게이트를 지나는데, 게이트가 요구하는 것은 정확히 그 head에서 받은 CLEAR 리뷰 영수증과 녹색 체크입니다.
 
-```sh
-gh repo clone floweredao/ddolmeng-mode ~/.ddolmeng/src && bash ~/.ddolmeng/src/install.sh   # private repo: gh auth login first
-```
+## 왜 만들었나
 
-저장소를 `~/.ddolmeng/src`에 받고, 스킬을 `~/.agents/skills/ddolmeng-mode`에 링크하고, `bun link`로 `ddolmeng`을 PATH에 올리고, 예시 설정을 `~/.ddolmeng/config.json`에 복사합니다. 에이전트가 다른 곳에서 스킬을 읽는다면 `SKILLS_DIR`를 지정하세요.
+DeepSeek이 [dsh-superagent-prototype](https://github.com/deepseek-ai/dsh-superagent-prototype)을 공개했습니다(첫 커밋 2026-10-31). 하루쯤 지나 "Exploring Super-agent Design: Towards a More Autonomous Agent System"이라는 글도 냈습니다. 글에 나온 설계는 사람하고만 대화하고 일을 나눠 주는 오래 사는 Router 세션, 티켓마다 하나씩 격리된 Worker 세션, 턴마다 묶어서 처리하는 이벤트 트리거, 그리고 watchdog입니다. README에는 리서치 프로토타입이라고 적혀 있고, 내건 철학은 "take as little human attention as possible, and give as much value as possible"입니다.
 
-그다음 herdr 안에서 에이전트를 열고 "Ddolmeng mode"라고 말하면 됩니다.
+같은 구조를 저희는 여섯 달쯤 전부터 공개된 자리에서 돌려 왔습니다.
+
+- 2026-04-18: omo에 팀 모드가 들어갔습니다. 터미널 pane마다 에이전트 세션 하나, 세션마다 worktree 하나입니다([f1268c0](https://github.com/code-yeongyu/oh-my-openagent/commit/f1268c0), [e303fee](https://github.com/code-yeongyu/oh-my-openagent/commit/e303fee)).
+- 2026-05-06: Ddolmeng라는 이름이 omo README에 올라갔습니다([#3807](https://github.com/code-yeongyu/oh-my-openagent/pull/3807)).
+- 2026-10-07: 업스트림 저장소가 `omo-dori-mode-experimental`이라는 이름으로 Dori 모드를 공개했습니다([ce53e4d](https://github.com/sisyphuslabs/dori-superagent/commit/ce53e4d)). 에이전트 하나가 일마다 herdr 탭에 에이전트 세션을 따로 띄워 맡기고, 일이 끝나야 닫습니다. git 히스토리가 공개돼 있습니다.
+- 2026-10-31: DeepSeek 프로토타입의 첫 커밋.
+- 2026-11-01 무렵: DeepSeek의 글.
+
+매일 이렇게 일합니다. omo는 star가 7만 개를 넘었습니다. 2026-10-03부터 2026-11-02까지 31일 동안 [작성자의 GitHub 기여 그래프](https://github.com/code-yeongyu)에 찍힌 contribution은 38,656건입니다. 하루 평균 약 1,250건이고, 최고치는 2026-10-16의 2,227건과 2026-10-29의 2,001건입니다. 하루에 많게는 2,000건 가까이이고, 이 셋업의 풀 버전으로 낸 숫자입니다.
+
+이 저장소 루트의 하네스는 그 최소 버전입니다. herdr와 omo만으로 돌아가는 부분만 있고, 다른 것은 붙이지 않았습니다.
+
+## 같은 구조, 같은 철학
+
+DeepSeek 프로토타입의 문서를 Ddolmeng 옆에 놓으면 개념이 하나하나 맞물립니다. 파이프라인 구조가 그렇고, [철학 문서](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/main/docs/000-philosophy.md)의 규칙도 그렇습니다.
+
+
+### 구조
+
+| DeepSeek dsh-superagent | Ddolmeng |
+|---|---|
+| Source: GitHub, Feishu | Ddolmeng는 채팅에 삽니다. Slack, Discord, Telegram |
+| Trigger, Eval, Ticket 순서 | 채팅에서 부탁한 일 하나가 티켓 하나가 됩니다 |
+| 티켓마다 Executor 세션 하나: 세션 하나, 작업 디렉터리 하나 | 작업마다 코딩 에이전트 세션 하나. omo 위에서 돌고, 여러 개가 병렬로 돕니다 |
+| Channel: 원래 대화에 답함, 예를 들어 PR로 | 같은 채널에 보고합니다. 작업당 상태 메시지 하나를 제자리에서 고쳐 씁니다 |
+| Panel: 사람이 봐야 할 것만 보여 줌 | 티켓 보드와 Notion이 알아서 최신 상태를 유지합니다 |
+
+### 철학
+
+| DeepSeek dsh-superagent | Ddolmeng |
+|---|---|
+| 사람의 주의는 최소로, 가치는 최대로 | 짧은 메시지, 이모지 없음, 핑은 머지 뒤에 한 번 |
+| 부탁받았거나 글로 적힌 팀 규칙이 허용할 때만 움직임 | 방향과 새 아이디어는 사람이 정합니다. 아무도 시키지 않은 일을 Ddolmeng가 시작하지는 않습니다 |
+| 사람이 움직여야 할 때만 말하고, 질문은 한 번에 하나 | 결정 요청에는 선택지, Ddolmeng의 추천, 그림 한 장이 같이 갑니다 |
+| 정직하게 보고하고, 막힌 것을 우회하지 않음 | 증거 없는 'done'은 없습니다. 실제 사례로 확인하고, 머지된 결과를 보고합니다 |
+
+Ddolmeng 열은 저희가 실제로 굴리는 프로덕션 Ddolmeng와 Ddolmeng 모드(`skills/ddolmeng-mode`)입니다. 이 저장소 루트의 하네스는 그중 레인, 인박스, 듀티, 머지 게이트 부분을 herdr와 omo 위에 구현합니다.
+
+## 아키텍처
+
+![architecture](docs/architecture.png)
+
+역할은 셋이고, 각각 herdr pane 하나에 뜬 omo 세션입니다. herdr가 워크스페이스, 탭, pane을 만들어 주고, pane 안의 omo를 에이전트로 알아보고, 그 상태(idle, working, blocked, done)를 CLI로 알려 줍니다. ddolmeng는 pane에 무엇을 하든 그 전에 이 상태부터 읽습니다.
+
+리드는 사람과 대화하는 유일한 세션입니다. 요청을 브리프로 바꾸고, `ddolmeng start`로 레인을 열고, 레인이 보내오는 것을 읽고, 머지합니다.
+
+레인은 자기 herdr 탭에 뜬 omo 세션 하나입니다. 브리프 하나에 레인 규칙(`prompts/lane-footer.md`)을 덧붙여서 시작합니다. 중간 결과는 `ddolmeng report`로 보고하고 `ddolmeng ready`로 끝내는데, `ddolmeng ready`는 증거 링크가 없으면 나가지 않습니다.
+
+듀티 루프는 `ddolmeng duty --interval 60`입니다. 듀티 omo 세션 옆 pane에서 도는 보통 프로세스입니다. 틱마다 idle이 된 pane에 쌓인 메시지를 밀어 넣고, 조용한 레인을 찔러 보고, 리드에게 올리고, pane이 사라진 레인은 lost로 표시합니다.
+
+상태는 `~/.ddolmeng`(또는 `$DDOLMENG_HOME`) 아래 JSON입니다. `lanes/`, `inbox/`, `briefs/`, `receipts/`. 하네스가 더하는 상주 프로세스는 듀티 루프 하나뿐이고, 런타임 의존성도 Bun 하나뿐입니다.
+
+![lane lifecycle](docs/lane-flow.png)
+
+`ddolmeng start <key> --brief FILE`은 브리프와 레인 규칙을 `~/.ddolmeng/briefs/<key>.md`에 쓰고, 탭을 열고, `omo 'Read your brief at <path> and execute it. Your lane key is <key>.'`를 실행하고, 레인을 `working`으로 기록하고, 리드에게 `[START <key>]`를 보냅니다. 그다음부터 레인은 보고하고(`[REPORT <key>]`, 자기 pane 바깥의 무언가에 막혔으면 `[REPORT <key> WAITING]`), 증거 링크를 붙인 `[READY <key>]`로 끝냅니다. 리드는 증거를 확인하고, PR이 있으면 `ddolmeng review`와 `ddolmeng merge`를 돌리고, `ddolmeng done <key>`로 레인을 닫습니다. 가만히 있는 레인은 10분과 20분에 nudge를 받고 40분에 리드로 올라갑니다(`[ESCALATE <key>]`). READY 전에 pane이 사라진 레인은 `[LOST <key>]`로 보고됩니다.
+
+## DeepSeek super-agent 대응표
+
+| DeepSeek super-agent | ddolmeng | 이 저장소에서 |
+|---|---|---|
+| Router 세션: 사람과 대화하고 일을 나눠 줌 | LEAD 세션: 사람과 대화하는 유일한 세션. 레인을 열고 머지함 | `prompts/lead.md`, `src/cli.ts`의 `up()` |
+| Worker 세션, 티켓마다 하나 | LANE: 작업마다 omo 세션 하나. 자기 herdr 탭과 자기 브리프 | `src/harness.ts`의 `startLane()`, `prompts/lane-footer.md` |
+| Ticket + Mandate | 브리프 파일 + 레인 규칙 푸터, 그리고 증거가 꼭 붙어야 하는 READY | `~/.ddolmeng/briefs/<key>.md`, `src/harness.ts`의 `ready()` |
+| 트리거 배칭: 이벤트를 턴마다 묶음 | pane 인박스: 바쁜 pane에 보낸 메시지는 큐에 쌓였다가 idle이 되면 한 묶음으로 도착 | `src/harness.ts`의 `send()`, `flushInbox()`; `src/store.ts`의 `inbox/` |
+| Watchdog | DUTY 루프: 인박스를 비우고, 10/20분에 nudge, 40분에 리드로 올리고, 사라진 pane 감지 | `src/harness.ts`의 `dutyTick()`, `prompts/duty.md`, `prompts/nudge.md` |
+| Admission matrix, `maxWorkers`(기본 3) | 없음. `ddolmeng start`는 이미 열린 키만 거절 | `src/harness.ts`의 `startLane()` |
+| 프로토타입에 없음 | 게이트 머지: 정확한 head SHA의 CLEAR 리뷰 영수증 + 녹색 체크. 빈 체크 목록은 녹색이 아님 | `src/harness.ts`의 `review()`, `mergeGate()`, `prompts/review.md`, `src/store.ts`의 `receipts/` |
+| 프로토타입에 없음 | 한 목소리 규칙: 레인과 듀티는 사람과 대화하지 않음 | `prompts/lead.md`, `prompts/duty.md`, `prompts/lane-footer.md` |
+| 프로토타입에 없음 | 답변 전문 장부: 레인마다 최종 답변, 증거 링크, 로그를 디스크에 보관 | `src/store.ts`의 `Lane.final`, `Lane.log` |
 
 ## 빠른 시작
 
-1. 위 설치 명령을 돌립니다. 예시 설정이 `~/.ddolmeng/config.json`으로 복사되고, 아래 단계는 모두 그 파일을 고치는 일입니다.
-2. Ddolmeng이 살 herdr pane에서 에이전트를 띄우고, 그 pane에서 `herdr pane current`가 출력하는 값을 `leadPane`에 적습니다. 레인 보고가 그 pane으로 옵니다.
-3. 봇 토큰은 환경변수로 줍니다. `DDOLMENG_DISCORD_TOKEN`, `DDOLMENG_TELEGRAM_TOKEN`, `DDOLMENG_SLACK_TOKEN` 중 하나입니다. 디스코드라면 `discord` 블록(`ownerId`, `guildId`, `dmChannelId`, 기본값은 모두 빈 값)도 채우고 봇의 Message Content 인텐트를 켭니다.
-4. `defaultCwd`에 레인이 작업할 저장소를, `hooks.threadReply`에 메신저 CLI를 argv 목록으로 적습니다. 그러면 레인이 스스로 진행 상황을 올립니다.
-5. 에이전트에게 "Ddolmeng mode"라고 말합니다. 자기를 뭐라고 부를지 묻고, 봇으로 인사한 뒤 모니터를 켭니다.
-6. 봇에게 작은 일을 하나 시켜 보세요. `ddolmeng can-launch`는 새 레인을 띄울 여유가 있는지, `ddolmeng sync`는 지금 추적 중인 레인을 알려줍니다.
-
-도구를 하나씩, 단계마다 확인 명령까지 적은 긴 설명은 [`references/setup.md`](skills/ddolmeng-mode/references/setup.md)에 있습니다.
-
-## 필요한 것
-
-- [bun](https://bun.sh) 1.3 이상, git
-- [herdr](https://herdr.dev): 레인이 돌아가는 터미널 멀티플렉서
-- 스킬을 읽는 코딩 에이전트 ([OmO](https://github.com/code-yeongyu/oh-my-openagent) 기준으로 만들었고, 에이전트 실행 명령은 설정으로 바꿀 수 있습니다)
-- PR 머지와 이슈 종료 확인용 `gh`(GitHub CLI), 배포 버전 확인용 `npm`
-- 봇 자체를 위한 [agent-messenger](https://github.com/agent-messenger/agent-messenger)
-
-호스트 감시는 macOS에서 전부 동작합니다. 리눅스에서는 부하와 디스크만 보고, 메모리와 스왑은 알 수 없음으로 나옵니다.
-
-## Ddolmeng 이름 짓기
-
-Ddolmeng은 맨 처음에 자기를 뭐라고 부를지 묻습니다. 그냥 "Ddolmeng"도 되고, ShipDdolmeng이나 WorkDdolmeng처럼 끝이 Ddolmeng으로 끝나는 이름도 됩니다. 여러 개를 함께 돌릴 때 구분하기 좋습니다. 정한 이름은 봇 이름과 메시지 끝 서명, 모드 이름에 그대로 쓰입니다. 다음부터는 "ShipDdolmeng mode"라고만 하면 다시 켜집니다.
-
-## 슬랙으로 쓸 때
-
-슬랙을 고르면 Ddolmeng이 한 가지를 더 묻고 답을 기다립니다.
-
-- **사용자 토큰**: 워크스페이스의 실제 멤버로 움직입니다. 유료 좌석이 하나 필요하고 그 비용은 사용자가 냅니다. 그 멤버가 볼 수 있는 건 모두 읽을 수 있고, 초록색 온라인 표시도 유지할 수 있습니다.
-- **봇 토큰**: 슬랙 앱으로 움직입니다. 좌석 비용은 없지만, 초대받은 채널과 앱에 준 권한 범위 안에서만 볼 수 있습니다.
-
-## Ddolmeng의 말투
-
-Ddolmeng은 사용자의 말투를 따라갑니다. 짧고 편하게, 소문자로 쓰면 그대로 짧고 편하게 답합니다. 어떤 언어로 쓰든 이모지는 쓰지 않습니다. 할 말이 여러 갈래면 긴 글 하나 대신 짧은 메시지 몇 개로 나눠 보내고, 각 메시지는 준비되는 대로 바로 보냅니다. 일부러 뜸을 들이지 않아요. 계속 바뀌는 진행 상황 하나만은 예외라서, 메시지 하나를 그 자리에서 고쳐 갑니다.
-
-## 설정
-
-설정 파일은 `~/.ddolmeng/config.json` 하나이고, 어느 항목이든 빼도 됩니다. 보통 정해 두는 항목은 아래와 같아요.
-
-| 항목 | 뜻 |
-|---|---|
-| `leadPane` | Ddolmeng 자신의 herdr pane (`herdr pane current`). 레인 보고가 여기로 옵니다. |
-| `laneWorkspace` | 새 레인 탭이 열릴 herdr workspace |
-| `defaultCwd` | 레인이 시작하는 디렉터리이자, 레인이 worktree를 만드는 저장소 |
-| `agentCommand` | 에이전트 실행 명령. `{model}`, `{prompt}`가 들어간 argv 목록 |
-| `hooks.threadReply`, `hooks.threadDone` | 메신저 CLI를 `{thread}`, `{text}`가 들어간 argv 목록으로. 레인 진행 상황을 올리고 완료 표시를 할 때 씁니다. |
-
-나머지(시간, 임계값, heavy 슬롯 수)는 기본값으로 충분합니다. 전체 표는 [`references/scripts.md`](skills/ddolmeng-mode/references/scripts.md)에 있습니다. `DDOLMENG_CONFIG`, `DDOLMENG_STATE_DIR`, `DDOLMENG_LEAD_PANE` 환경변수를 주면 파일 값 대신 그 값을 씁니다.
-
-비밀 값과 기계마다 다른 값은 설정 파일에 넣지 않습니다. 환경변수로, macOS라면 Keychain 항목 이름으로 전달합니다. `DDOLMENG_DISCORD_TOKEN`, `DDOLMENG_TELEGRAM_TOKEN`, `DDOLMENG_SLACK_TOKEN`(사용자 토큰이면 `DDOLMENG_SLACK_COOKIE`도), 음성 메모용 `SONIOX_API_KEY`, 카카오톡 거름망용 `DDOLMENG_JEV_API_KEY`, 그리고 git에 커밋 신원이 아직 없을 때 설치 스크립트가 넣어 줄 `DDOLMENG_GIT_NAME` / `DDOLMENG_GIT_EMAIL`입니다.
-
-카카오톡 거름망은 `~/.ddolmeng/kakao-filter.config.json`을 따로 씁니다. 여기도 모든 항목이 선택입니다. 나와의 채팅 id, 봇이 쓰는 발신자 id, 내 발신자 id, 위임한 방과 우선 방, 내 이름, 사업체 키워드, 분류기 키가 들어 있는 Keychain 항목입니다. 표는 [`references/kakao.md`](skills/ddolmeng-mode/references/kakao.md)에 있습니다.
-
-## 온보딩
-
-처음 설정할 때 Ddolmeng은 아무것도 읽기 전에 먼저 허락을 구합니다. 어떤 도구를 쓰는지, 무슨 일을 왜 하는지, 사용자와 회사가 어떤 곳인지 알아봐도 되느냐고요. 허락해야만 도구를 하나씩 살펴봅니다. 도구마다 어떤 연동을 쓸지, 그게 무엇을 읽는지 설명하고 따로 묻습니다. 예를 들면 "Gmail과 캘린더를 읽는 CLI로 일정과 메일을 지켜봐도 될까요?" 하는 식입니다. 거절한 도구는 건너뛰고, 거절했다는 사실도 기억합니다.
-
-전 과정은 읽기만 합니다. 알게 된 내용은 그때그때 메모리에 적고, 마지막에 무엇을 알게 됐고 무엇이 아직 비어 있는지 짧게 정리해 줍니다. 자세한 절차는 [`references/onboarding.md`](skills/ddolmeng-mode/references/onboarding.md)에 있어요.
-
-## 요청 처리 방식
-
-메시지마다 어떻게 처리할지는 Ddolmeng이 스스로 정합니다.
-
-- 질문, 상태 확인, 조회, 몇 번의 도구 호출로 끝나는 작은 수정은 새 세션 없이 바로 처리합니다.
-- PR로 끝나는 코드 작업, 여러 단계짜리 일, 오래 걸리거나 나눠서 돌릴 수 있는 일은 레인을 엽니다. 그 저장소를 맡고 있는 쉬는 레인이 있으면 새로 열지 않고 거기에 맡깁니다.
-- 메모리, 디스크, pane 수에 여유가 없으면(`ddolmeng can-launch`가 HOLD) 새 레인을 열지 않습니다. 일을 대기열에 넣고 이유를 알려 줍니다.
-- 새 일은 새 스레드에서 시작합니다. 이어지는 일은 원래 스레드로 돌아가고, 레인이 닫혔으면 예전 세션을 다시 엽니다. 짧은 질문은 물어본 자리에서 답합니다.
-
-## 세션 레지스트리
-
-레인마다 `~/.ddolmeng/state/lanes/` 아래에 JSON 파일이 하나씩 생깁니다. 메신저 스레드와 herdr pane, pane과 에이전트 세션 id를 연결하고, 상태(`working`, `done-claimed`, `verified-done`, `not-done`, `closed`)와 그 변화 이력을 남깁니다.
-
-`ddolmeng sync`는 이 기록을 실제로 떠 있는 pane과 비교해서 어긋난 곳을 알려 줍니다. 사라진 pane, 바뀐 세션 id, 끝났다는 걸 증명할 방법이 없는 레인 같은 것들입니다. 아무것도 지우지 않습니다. `--write`를 붙이면 찾은 세션 id를 저장합니다.
-
-## 5분 완료 흐름
-
-레인이 끝났다고 알립니다.
+Bun 1.3 이상, herdr, omo, 그리고 GitHub CLI `gh`가 필요합니다. `gh`는 PR의 head SHA와 체크를 읽고 머지할 때 씁니다.
 
 ```sh
-ddolmeng claim-done fix-login --evidence "merged acme/app#412 (a1b2c3d)"
+git clone https://github.com/floweredao/ddolmeng-mode
+cd ddolmeng-mode
+bun install
+bun link   # puts `ddolmeng` on your PATH; or write `bun src/cli.ts` wherever `ddolmeng` appears below
 ```
 
-Ddolmeng은 `LANE_DONE_CLAIMED`를 받고, 레인에는 5분 뒤 닫힌다는 메시지가 갑니다. 그 사이에 반대하려면 이렇게 합니다.
+herdr를 띄운 다음 셸에서:
 
 ```sh
-ddolmeng object-done fix-login --reason "changelog 항목이 빠졌음"
+ddolmeng up
+# UP lead=w1:p1 duty=w1:p2 loop=w1:p3 home=~/.ddolmeng
 ```
 
-적은 이유가 레인에 그대로 전달되고, 레인은 고친 뒤 다시 완료를 알립니다. 아무도 반대하지 않으면 시간이 지난 뒤 `ddolmeng watch`가 레인을 닫습니다. 닫기 전에 `Done =` 신호를 모두 실제로 다시 확인하고, worktree에 원격에 올라가지 않은 커밋이나 커밋하지 않은 변경이 있으면 닫지 않습니다. 이때 완료 요청은 이유와 함께 not-done으로 돌아갑니다. watcher를 다시 켜도 5분 시계는 처음부터 다시 세지 않습니다.
+`ddolmeng`라는 herdr 워크스페이스가 열립니다. 리드 pane(시스템 프롬프트 뒤에 `prompts/lead.md`를 붙인 omo), 듀티 pane(`prompts/duty.md`를 붙인 omo), 그 아래 듀티 루프입니다. 리드 pane에 말을 걸면 됩니다. 리드가 브리프(목표, 입력, 결과물, 종료 조건, 제약. [`examples/brief.md`](examples/brief.md) 참고)를 쓰고 레인을 직접 엽니다. 셸에서 열어도 됩니다.
 
-### 무엇을 완료로 보나
-
-레인의 `Done =` 줄에는 watcher가 직접 확인할 수 있는 신호를 적습니다.
-- PR 머지
-- 이슈 종료
-- 패키지 버전 배포
-- PR로 끝나지 않는 일(로컬 설정, QA, 띄워 둔 서비스)이라면, 종료 코드 0으로 끝나는 명령, 해시나 JSON 값이 맞는 파일, 기대한 상태 코드와 본문으로 응답하는 URL
-
-```
-Done = command ["bun","test"] stdout~" 0 fail"; file qa/report.json json:.passed=true; url http://localhost:3000/health body~"ready"
+```sh
+ddolmeng start fix-flaky-login --brief examples/brief.md
+# STARTED fix-flaky-login pane=w1:p4 brief=~/.ddolmeng/briefs/fix-flaky-login.md
+ddolmeng status
+# lead=w1:p1 duty=w1:p2 home=~/.ddolmeng
+# fix-flaky-login          working  w1:p4    active 0m ago  start: examples/brief.md
 ```
 
-watcher는 레인을 닫을 때 셸 없이 이 확인을 직접 다시 돌리고, 레인이 됐다고 한 말을 그대로 믿지 않습니다. 해석할 수 없는 신호는 레인을 띄울 때 거부합니다. 전체 문법은 [`references/sessions.md`](skills/ddolmeng-mode/references/sessions.md)에 있어요.
+레인 키는 `^[a-z][a-z0-9-]{1,40}$`에 맞아야 하고, 이미 열린 키는 거절됩니다.
 
-## 명령
+레인 안의 omo는 레인 규칙이 건네준 명령으로 보고하고 끝냅니다.
 
-| 명령 | 하는 일 |
-|---|---|
-| `ddolmeng launch <key> ...` | brief에 레인 footer를 쓰고, 탭을 열고, 에이전트를 시작하고, 시작 오류를 확인 |
-| `ddolmeng adopt <key> --pane ID ...` | 이미 돌고 있는 레인을 등록 |
-| `ddolmeng sync [--write]` | 레지스트리와 실제 pane 비교, 어긋난 곳 표시 |
-| `ddolmeng claim-done` / `object-done` / `close` | 완료 흐름 |
-| `ddolmeng watch` | 자동 닫기 watcher. 지속 모니터로 돌립니다 |
-| `ddolmeng freshness [--loop MIN]` | 조용해진 레인을 깨우고, 마지막 보고를 스레드에 올림 |
-| `ddolmeng dead-panes [--loop MIN]` | 멈춘 에이전트 pane 보고 |
-| `ddolmeng guard [--loop MIN]` | 부하, 메모리, 디스크, pane 수 경고 |
-| `ddolmeng heavy <label> -- <cmd>` | 슬롯이 비고 부하가 낮을 때만 빌드나 테스트 실행 |
+```sh
+ddolmeng report fix-flaky-login --text 'reproduced: 1 failure in 20 runs, shared session fixture'
+ddolmeng report fix-flaky-login --status waiting --text 'WAITING: checks on owner/repo#12'
+ddolmeng ready fix-flaky-login --text 'root cause fixed in owner/repo#12, checks green' --evidence https://github.com/owner/repo/pull/12
+```
 
-pane에 보내는 글은 항상 인자 하나로 넘기고 셸 문자열을 거치지 않습니다. Enter가 실제로 들어갔는지도 확인합니다.
+리드는 `[READY fix-flaky-login]`을 받으면:
 
-## 유틸리티
+```sh
+ddolmeng review owner/repo#12            # fresh omo reviewer pinned to the head SHA; writes a receipt; exit 0 on CLEAR
+ddolmeng merge owner/repo#12 --dry-run   # MERGE_OK ... (dry run), or MERGE_REFUSED <why> with exit 2
+ddolmeng merge owner/repo#12             # gh pr merge --squash --match-head-commit <sha>
+ddolmeng done fix-flaky-login            # closes the lane's pane; only a READY lane can be closed
+```
 
-CLI에는 Ddolmeng에게 필요한 메신저 기능도 들어 있습니다. `scripts/src/messenger/` 아래 타입이 붙은 모듈로 가져다 쓸 수도 있어요.
+`ddolmeng send <lead|duty|key|pane> --text '...'`는 pane에 메시지를 전달하고, pane이 바쁘면 큐에 넣습니다. `ddolmeng role <lead|duty> [PANE]`은 `ddolmeng up`을 쓰지 않았을 때 pane을 손으로 등록합니다. `--text`를 빼면 stdin에서 읽습니다. 에이전트가 보는 명령은 `src/cli.ts`의 전체 경로와 `DDOLMENG_HOME`이 채워진 채로 렌더링되므로, 에이전트의 PATH에 `ddolmeng`가 없어도 됩니다. 환경 변수는 `DDOLMENG_HOME`(상태 디렉터리, 기본 `~/.ddolmeng`), `DDOLMENG_AGENT_CMD`(기본 `omo`), `DDOLMENG_HERDR_SESSION`(이름 붙인 herdr 세션), `DDOLMENG_CMD`(에이전트에게 알려 줄 ddolmeng 호출법)입니다.
 
-| 명령 | 하는 일 |
-|---|---|
-| `ddolmeng send slack\|telegram\|discord --to T --text X [--thread ID] [--edit ID]` | 메시지 보내기와 수정. rate limit은 기다렸다 다시 보내고, `$(`가 들어간 글은 거부합니다 |
-| `ddolmeng presence slack\|discord` | 계정을 온라인으로 유지. 디스코드 봇은 게이트웨이로, 슬랙 사용자 계정은 1분마다 신호를 보내는 웹 클라이언트 소켓으로 유지합니다 |
-| `ddolmeng transcribe <file>` | `hooks.transcribe` 명령으로 음성 메시지를 글로 변환 |
-| `ddolmeng can-launch` | 레인을 하나 더 열 여유가 있는지 확인 |
-| `ddolmeng inbound slack [--loop MIN]` | 슬랙에서 Ddolmeng에게 온 것을 빠짐없이 잡기. Threads 화면의 읽지 않은 답글, Ddolmeng이 글을 쓴 스레드의 새 답글(태그가 없어도), 읽지 않은 멘션이 있는 DM과 채널 |
+## 하네스가 강제하는 것
 
-명령은 없지만 모듈로 제공되는 기능도 있습니다.
-- 텔레그램: "Thinking…"으로 시작하는 `sendMessageDraft` 스트리밍, 포럼 토픽, HTML 표
-- 디스코드: 스레드 만들기, 이름 바꾸기, 보관
-- 슬랙: 파일 업로드
-- `typingWhile`: 작업이 도는 동안 입력 중 표시를 띄워 둡니다
+목소리는 하나입니다. 사람과 대화하는 세션은 리드뿐입니다(`prompts/lead.md`). 레인 규칙은 사람에게 갈 사실을 전부 리드로 보내라고 하고(`prompts/lane-footer.md` 3번 규칙), 듀티 세션은 머지도 하지 않고 사람과 대화도 하지 않습니다(`prompts/duty.md`). 레인이 하는 일은 전부 리드 pane에 프롬프트로 들어갑니다. `[START]`, `[REPORT]`, `[READY]`, `[LOST]`, `[ESCALATE]`.
 
-슬랙에서 Ddolmeng이 보내는 메시지는 어떤 함수로 보냈든 그 스레드를 기록해 둡니다. 원시 API 호출로 올린 글 아래에 태그 없이 달린 답글도 놓치지 않는데, 메시지 이벤트만 듣는 방식으로는 이런 답글을 놓칩니다.
+READY에는 증거가 붙어야 합니다. `ddolmeng ready`는 `--evidence` 링크가 하나도 없거나 최종 답변 텍스트가 없으면 거절합니다(`src/harness.ts`의 `ready()`). 텍스트와 링크는 레인 레코드에 `final`로 저장되고, `ddolmeng done`은 `ready`가 아닌 레인을 거절합니다. 그래서 답변이 기록되지 않은 채 닫히는 레인은 없습니다.
 
-토큰은 `DDOLMENG_SLACK_TOKEN`(사용자 토큰이면 `DDOLMENG_SLACK_COOKIE`도), `DDOLMENG_TELEGRAM_TOKEN`, `DDOLMENG_DISCORD_TOKEN`에서 읽습니다.
+바쁜 pane은 건드리지 않습니다. `ddolmeng send`는 먼저 herdr에 그 pane의 에이전트 상태를 묻습니다. `idle`, `done`, 아니면 그냥 셸이면 바로 전달하고, 그 밖의 상태면 `~/.ddolmeng/inbox/`에 큐로 넣고 `QUEUED`를 출력합니다. pane이 idle이 되면 듀티 루프가 큐를 메시지 하나로 전달하는데, 그 메시지는 "N messages arrived while you were busy"로 시작합니다(`src/harness.ts`의 `send()`와 `flushInbox()`). `ddolmeng done`도 같은 식으로 기다립니다. herdr가 working이나 blocked라고 하는 pane은 닫지 않습니다.
 
-## 문제가 생기면
+nudge는 10분, 20분, 40분입니다. `src/harness.ts`의 `NUDGE_MINUTES = [10, 20, 40]`입니다. 10분 동안 보고가 없고 pane도 working이 아닌 레인은 자기 pane에 `prompts/nudge.md`를 받습니다. 20분에 한 번 더 받습니다. 40분이 되면 듀티 루프는 nudge를 그만두고 리드에게 `[ESCALATE <key>]`를 보냅니다. `working`인 pane은 idle 시계가 되돌아가고, `--status waiting`으로 보고했거나 pane이 `blocked`인 레인은 건드리지 않고, 새 보고가 오면 nudge 횟수가 0으로 돌아가고, pane이 사라지면 `[LOST <key>]`로 보고됩니다.
 
-| 증상 | 이유와 조치 |
-|---|---|
-| `ddolmeng: command not found` | `bun link`가 PATH에 닿지 않았습니다. `skills/ddolmeng-mode/scripts`에서 `bun link`를 돌리고 `~/.bun/bin`을 PATH에 넣으세요. |
-| 에이전트가 스킬을 모릅니다 | 다른 폴더에서 스킬을 읽는 에이전트입니다. `SKILLS_DIR=<그 폴더>`로 설치를 다시 돌리세요. |
-| `install.sh`가 "Still to do" 줄로 끝납니다 | 각 줄은 설치가 대신 못 한 일입니다. 처리한 뒤 다시 돌리면 됩니다. 기존 파일을 덮거나 돌고 있는 서비스를 다시 띄우지 않습니다. |
-| `ddolmeng sync`가 pane을 못 찾습니다 | 다른 herdr 서버와 이야기하고 있습니다. `herdr status server`와, 설정했다면 `HERDR_SOCKET_PATH`를 확인하세요. |
-| 디스코드 inbound가 4014로 끊깁니다 | Message Content 인텐트가 꺼져 있습니다. Developer Portal의 Bot 화면에서 켜세요. |
-| 봇이 아무 말도 안 합니다 | 환경변수에 토큰이 없거나 `ownerId` / `dmChannelId`가 아직 빈 값입니다. |
-| 레인이 안 닫힙니다 | `Done =` 신호를 증명할 수 없는 상태입니다. `ddolmeng watch`가 거절 이유를 출력하니 신호를 하나씩 직접 돌려 보세요. |
-| 음성 메모가 `[voice]`로만 옵니다 | 음성 인식 키가 없습니다. `SONIOX_API_KEY`를 주거나 Keychain 항목 `soniox-api-key` / `ddolmeng`을 만드세요. |
-| 카카오톡 거름망이 전부 깨웁니다 | 분류를 못 하면 일을 흘리기보다 깨우도록 되어 있습니다. 분류기 키(`DDOLMENG_JEV_API_KEY`, 또는 `kakao-filter.config.json`에 적은 Keychain 항목)를 확인하세요. |
-| 거름망이 기대한 걸 안 깨웁니다 | 거름망 설정은 기본이 빈 값입니다. `self_chat_ids`, `bot_sender_ids`, `owner_sender_ids`를 내 id로 채우세요. |
+머지에는 정확한 head의 CLEAR 영수증과 녹색 체크가 필요합니다. `ddolmeng merge`는 `gh`로 PR의 head SHA를 읽고, 그 SHA에 대한 영수증이 `~/.ddolmeng/receipts/`에 verdict `CLEAR`로 있어야 넘어갑니다. 영수증을 쓰는 것은 `ddolmeng review`뿐입니다. `ddolmeng review`는 그 SHA에 고정한 `prompts/review.md`로 새 비대화형 omo(`omo -p --no-session`, 필요하면 `--model`)를 돌리고, 리뷰어가 `VERDICT:` 줄을 출력하지 않으면 영수증을 쓰지 않습니다. 그다음 `gh pr checks`가 체크를 하나 이상 돌려줘야 하고, 모든 체크가 `pass`나 `skipping`이어야 하고, 그중 하나 이상은 `pass`여야 합니다. 빈 체크 목록은 "an empty check list is never green"으로 거절합니다. 머지 자체는 `gh pr merge --squash --match-head-commit <sha>`입니다. 리뷰 뒤에 push가 들어오면 head SHA가 바뀌어 영수증이 맞지 않게 되고, 머지는 거절됩니다(`src/harness.ts`의 `review()`와 `mergeGate()`).
+
+## Ddolmeng 모드(`skills/ddolmeng-mode`)
+
+Ddolmeng 모드는 메신저 쪽 절반으로, 2026-10-07에 이 저장소에서 공개됐습니다. 코딩 에이전트 세션 하나를 메신저로 말을 거는, 늘 켜져 있는 에이전트로 만듭니다. 그 세션은 일마다 herdr 탭에 에이전트 세션을 따로 띄워 맡기고, 자기가 띄운 세션을 전부 레지스트리에 적어 두고, 일이 끝났다는 증명이 있어야 닫습니다. 증명은 머지된 PR, 닫힌 이슈, 배포된 버전, 아니면 스스로 돌려 볼 수 있는 체크입니다. 스킬(`skills/ddolmeng-mode/SKILL.md`와 `references/`)과 자체 Bun + TypeScript CLI로 나가고, CLI 이름도 `ddolmeng`입니다.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/floweredao/ddolmeng-mode/main/install.sh | bash
+```
+
+이 한 줄이 저장소를 `~/.ddolmeng/src`에 클론하고, 스킬을 `~/.agents/skills/ddolmeng-mode`에 링크하고, `bun link`로 Ddolmeng 모드의 `ddolmeng`를 PATH에 올리고, 예시 설정을 `~/.ddolmeng/config.json`에 복사합니다. 명령, 설정, 라우팅, done 프로토콜은 [`skills/ddolmeng-mode/SKILL.md`](skills/ddolmeng-mode/SKILL.md)와 그 [`references/`](skills/ddolmeng-mode/references/)에 있습니다.
+
+하네스와 Ddolmeng 모드 둘 다 `ddolmeng`라는 명령을 내놓습니다. 한 머신에는 하나만 설치하거나, 하네스는 `bun src/cli.ts`로 부르고 `ddolmeng`는 Ddolmeng 모드에 맡기면 됩니다. 하네스의 프롬프트는 자기 명령을 `src/cli.ts`의 전체 경로로 부르므로, 하네스가 띄운 에이전트는 PATH의 `ddolmeng`가 어느 쪽이든 상관없습니다.
+
+## 범위
+
+최소 실험입니다. 하네스는 Bun 위의 TypeScript 약 660줄에 런타임 의존성이 없고, 저희의 프로덕션 스택은 아닙니다. 일부러 뺀 것은 머신 간 메시, heavy-slot 스케줄링, 채팅과 티켓 트래커 브리지, 테스트 스위트 전체에 대한 영수증입니다. 여기 있는 것은 herdr와 omo만으로 돌아가는 부분입니다. 역할, 레인, 인박스, 듀티 루프, 리뷰와 머지 게이트. `skills/ddolmeng-mode`의 Ddolmeng 모드는 별개의 CLI입니다. 메신저 기능, 호스트 가드, heavy-slot 러너가 따로 있고, 하네스는 거기서 아무것도 import하지 않습니다.
 
 ## 테스트
 
-CI가 모든 PR과 `main` push에서 테스트, 타입 검사, 그리고 함께 배포되는 셸 스크립트의 문법 검사를 돌립니다([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). 로컬에서는 이렇게 돌립니다.
+저장소 루트에서 `bun test ./test/`를 치면 하네스 테스트 9개가 돌고, 모델은 부르지 않습니다. 그냥 `bun test`를 치면 Ddolmeng 모드 테스트까지 같이 돕니다.
+
+단위 테스트 8개(`test/harness.test.ts`)는 가짜 herdr(`test/fake.ts`)를 상대로 돕니다. `herdr`와 `gh` 바이너리 대신 들어가는 레코더로, 에이전트 상태를 바꿀 수 있는 pane들을 들고 있고, 테스트가 손으로 돌리는 시계가 있습니다. 다루는 것은 레인 시작과 READY, 바쁜 리드의 큐와 묶음 전달, 모르는 대상 거절, 10분과 20분의 nudge와 40분의 에스컬레이션과 WAITING 레인 제외, working과 lost 상태, 머지 게이트의 모든 분기(영수증 없음, BLOCK, 빈 체크 목록, 빨간 체크, 전부 skip, CLEAR + 녹색), VERDICT 줄 없는 리뷰어입니다.
+
+엔드투엔드 테스트 1개(`test/e2e.test.ts`)는 격리된 이름의 세션에 진짜 herdr 서버를 띄우고, 워크스페이스를 만들고, 리드 pane을 등록하고, omo 대신 `test/fixtures/fake-agent.sh`를 에이전트로 쓰는 레인을 시작합니다. 이 스크립트는 브리프를 읽고 `ddolmeng report`와 `ddolmeng ready`를 부르고, 테스트는 `[START]`, `[REPORT]`, `[READY]`가 리드 pane에 도착하는지와 `ddolmeng done`이 레인을 닫는지 확인합니다. PATH에 `herdr`가 없으면 건너뜁니다. `bun run typecheck`는 `tsc --noEmit`입니다.
+
+Ddolmeng 모드에는 가짜 herdr, git, gh를 상대로 하는 자체 테스트 68개가 있습니다.
 
 ```sh
-cd skills/ddolmeng-mode/scripts
-bun install
-bun test           # 가짜 herdr, git, gh로 동작을 확인하는 테스트
-bunx tsc --noEmit  # 타입 검사
+cd skills/ddolmeng-mode/scripts && bun install && bun test
 ```
-
-실제 pane이나 저장소, GitHub는 건드리지 않아요.
-
-## 기여
-
-이슈를 먼저 열고, `<type>/<issue>-<slug>` 브랜치를 만들고, 돌린 명령과 그 출력을 담은 PR을 올리면 됩니다. 자세한 내용은 [CONTRIBUTING.md](CONTRIBUTING.md)에 있습니다.
 
 ## 라이선스
 
-MIT
-
-## OmOMeow에서 옮겨 오기
-
-예전 gist로 OmOMeow 모드를 쓰고 있었다면 봇은 그대로 동작합니다. 네 가지만 바꾸면 Ddolmeng이 됩니다.
-
-1. **Ddolmeng 이름 정하기.** 그냥 "Ddolmeng"이나 ShipDdolmeng, WorkDdolmeng처럼 Ddolmeng으로 끝나는 이름이면 됩니다. 에이전트에게 "이제부터 네 이름은 ShipDdolmeng이고, 이건 ShipDdolmeng mode야"라고 말하세요. 그다음부터는 "OmOMeow mode" 대신 "ShipDdolmeng mode"가 모드를 켜는 말이 됩니다.
-2. **봇 이름과 프로필 사진 바꾸기.**
-   - 텔레그램: @BotFather에서 `/setname`을 보내고 봇을 고른 뒤 새 이름을 보냅니다. 이어서 `/setuserpic`을 보내고 봇을 고른 뒤 새 이미지를 보냅니다. 기본 Ddolmeng 그림은 [`skills/ddolmeng-mode/assets/ddolmeng-avatar.png`](skills/ddolmeng-mode/assets/ddolmeng-avatar.png)이고, 원하는 이미지로 바꿔도 됩니다. 봇 이름과 사진은 BotFather에서만 바꿀 수 있습니다.
-   - 디스코드: Developer Portal에서 애플리케이션을 엽니다. **Bot** 페이지에서 사용자 이름과 아이콘을, **General Information**에서 앱 이름과 아이콘을 바꾸고(같은 기본 그림을 쓰면 됩니다) 저장합니다.
-3. **이 저장소 설치하기.** 위의 한 줄 설치를 실행하고 에이전트에게 "ShipDdolmeng mode"라고 말하면, 예전에 붙여 넣던 프롬프트 대신 스킬과 `ddolmeng` CLI를 씁니다.
-4. **온보딩 하기.** OmOMeow 때 한 적이 없다면 "온보딩 해 줘"라고 하면 됩니다.
-
-기존 스레드, 토픽, 메모리는 그대로 남습니다.
+MIT입니다. [LICENSE](LICENSE)에 있습니다.
