@@ -1,5 +1,5 @@
 import type { Clock } from "../run.ts";
-import { guardText, type Http, jsonBody, MessengerError, withBackoff } from "./http.ts";
+import { guardText, type Http, MessengerError, withBackoff } from "./http.ts";
 
 export type TgTarget = { readonly chatId: number | string; readonly threadId?: number };
 
@@ -22,7 +22,7 @@ export class Telegram {
 
   async call<T = unknown>(method: string, params: Record<string, unknown>): Promise<T> {
     const res = await withBackoff(this.http, this.clock, { method: "POST", url: `${this.base}/bot${this.botToken}/${method}`, headers: { "Content-Type": "application/json" }, body: JSON.stringify(params) }, undefined, retryAfter);
-    const body = jsonBody<{ ok: boolean; result: T; description: string; error_code: number }>(res.body);
+    const body = JSON.parse(res.body || "{}") as { ok?: boolean; result?: T; description?: string; error_code?: number };
     if (!body.ok) throw new MessengerError(`telegram ${method}: ${body.description ?? res.status}`, body.error_code ?? res.status);
     return body.result as T;
   }

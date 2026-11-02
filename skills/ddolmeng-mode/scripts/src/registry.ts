@@ -3,10 +3,9 @@ import { join } from "node:path";
 
 export const LANE_KEY = /^[a-z0-9][a-z0-9._-]{1,60}$/;
 
-export type LaneStatus = "working" | "done-claimed" | "verified-done" | "not-done" | "closed";
+export type LaneStatus = "working" | "paused" | "done-claimed" | "verified-done" | "not-done" | "closed";
 export type Claim = { readonly at: string; readonly evidence: string; readonly emitted?: boolean };
 export type Objection = { readonly at: string; readonly reasons: readonly string[] };
-export type SentMsg = { readonly id: string; readonly at: number; readonly ok: boolean; readonly reason?: string; readonly acked?: boolean; readonly flagged?: boolean };
 export type HistoryEntry = { readonly at: string; readonly status: LaneStatus; readonly note: string };
 
 export type Lane = {
@@ -31,7 +30,16 @@ export type Lane = {
   readonly lastReplyAt?: number;
   readonly lastNudgeAt?: number;
   readonly lastAutoReplyAt?: number;
-  readonly lastMsg?: SentMsg;
+  /** The [REPORT] line the freshness sweep last posted, so a stale screen is never posted twice. */
+  readonly lastPostedReport?: string;
+  /** The [REPORT] line seen on the previous freshness tick (a line is posted only once it holds across two ticks). */
+  readonly lastSeenReport?: string;
+  /** The last held-back freshness outcome, so a quiet lane logs each state change once, not every tick. */
+  readonly lastFreshnessNote?: string;
+  /** A paused lane whose pane read working on the previous freshness tick (two in a row is reported, never a resume). */
+  readonly pausedSeenWorking?: boolean;
+  /** The status a paused lane had before it was paused; `resume` restores it. */
+  readonly pausedFrom?: LaneStatus;
   readonly receipt?: unknown;
 };
 

@@ -24,19 +24,6 @@ export class ThreadLedger {
 
   private async save(): Promise<void> {
     mkdirSync(dirname(this.file), { recursive: true });
-    // Another process may have recorded a thread since this instance loaded: every `ddolmeng send slack`
-    // records the thread it posted in, next to the long-running inbound loop. Merge what is on disk
-    // instead of replacing it, or that thread drops out of the watch list and its replies are never
-    // polled. seenTs only ever moves forward, so the newer one wins.
-    const current = Bun.file(this.file);
-    if (await current.exists()) {
-      for (const t of (await current.json()) as LedgerThread[]) {
-        const k = this.key(t.channel, t.rootTs);
-        const mine = this.threads.get(k);
-        if (!mine) this.threads.set(k, t);
-        else if (tsAfter(t.seenTs, mine.seenTs)) this.threads.set(k, { ...mine, seenTs: t.seenTs });
-      }
-    }
     const tmp = `${this.file}.${process.pid}.tmp`;
     await Bun.write(tmp, JSON.stringify([...this.threads.values()], null, 1));
     renameSync(tmp, this.file);

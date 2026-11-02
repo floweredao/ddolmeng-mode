@@ -15,6 +15,10 @@ export type World = {
   stuckReads: number;
   screen: string;
   panes: { pane_id: string; workspace_id: string; agent?: string; agent_status?: string; title?: string; cwd?: string }[];
+  /** agent_status the target pane moves to when Enter is pressed (models a lane picking up the message). */
+  onEnterStatus?: string;
+  /** Screens returned by successive reads; falls back to `screen` when empty. */
+  screens?: string[];
   calls: string[][];
 };
 
@@ -27,11 +31,16 @@ export const fakeRunner = (w: World): Runner => async (argv) => {
   const ok = (out = ""): Ran => ({ code: 0, out, err: "" });
   const [cmd, a1, a2] = argv;
   if (cmd === "herdr" && a1 === "pane" && a2 === "read") {
-    if (w.stuckReads > 0 && w.calls.some((c) => c[2] === "send-text")) {
+    if (w.stuckReads > 0) {
       w.stuckReads--;
       return ok("❯ [LEAD] stuck text still here");
     }
-    return ok(w.screen);
+    return ok(w.screens?.length ? (w.screens.shift() ?? w.screen) : w.screen);
+  }
+  if (cmd === "herdr" && a1 === "pane" && a2 === "send-keys" && w.onEnterStatus) {
+    const p = w.panes.find((x) => x.pane_id === argv[3]);
+    if (p) p.agent_status = w.onEnterStatus;
+    return ok();
   }
   if (cmd === "herdr" && a1 === "pane" && a2 === "list") return ok(JSON.stringify({ result: { panes: w.panes } }));
   if (cmd === "herdr") return ok();
@@ -59,7 +68,5 @@ export const depsFor = (w: World, clock: Clock, stateDir: string, patch: Partial
   const config: DdolmengConfig = { ...defaultConfig("/home/test"), stateDir, defaultCwd: "/repo", leadPane: "lead:p1", ...patch };
   return { run: fakeRunner(w), clock, registry: new Registry(stateDir), config, exists: () => true };
 };
-
-export const agentPane = (pane_id: string, agent_status = "working") => ({ pane_id, workspace_id: pane_id.split(":")[0] ?? "", agent: "pi", agent_status });
 
 export const sent = (w: World): string[] => w.calls.filter((c) => c[0] === "herdr" && c[2] === "send-text").map((c) => c[4] ?? "");

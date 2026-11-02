@@ -1,213 +1,180 @@
-**English** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
-
 <p align="center">
   <img src="skills/ddolmeng-mode/assets/ddolmeng-avatar.png" alt="Ddolmeng" width="120">
 </p>
 
-# omo-ddolmeng-mode-experimental
+# ddolmeng-mode
 
-Ddolmeng mode turns one coding-agent session into an always-on messenger agent. You talk to a single bot on Telegram or Discord. The Ddolmeng hands each job to its own agent session in a herdr tab, keeps track of every session it started, and only closes one after the work is actually done: the PR merged, the issue closed, the version published.
+A proactive multi-session coding-agent harness in about 660 lines of TypeScript, running on [herdr](https://github.com/herdrdev/herdr) and [omo](https://github.com/code-yeongyu/oh-my-openagent).
 
-It ships as a skill (`skills/ddolmeng-mode/SKILL.md` plus references) and a small bun + TypeScript CLI called `ddolmeng`. Experimental: expect rough edges.
+English | [한국어](README.ko.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
-## Install
+One lead session talks to you. Each task runs as a lane: its own omo session in its own herdr tab, started from a written brief and finished with a READY that must carry evidence. A duty loop nudges lanes that go quiet, escalates to the lead, and holds messages for busy panes until they can read them. Merges pass through a gate that requires a CLEAR review receipt at the exact head plus green checks.
 
-```sh
-gh repo clone floweredao/ddolmeng-mode ~/.ddolmeng/src && bash ~/.ddolmeng/src/install.sh   # private repo: gh auth login first
-```
+## Why this exists
 
-This clones the repo to `~/.ddolmeng/src`, links the skill into `~/.agents/skills/ddolmeng-mode`, puts `ddolmeng` on your PATH with `bun link`, and copies an example config to `~/.ddolmeng/config.json`. Set `SKILLS_DIR` if your agent loads skills from somewhere else.
+DeepSeek published [dsh-superagent-prototype](https://github.com/deepseek-ai/dsh-superagent-prototype) (first commit 2026-10-31) and, about a day later, the article "Exploring Super-agent Design: Towards a More Autonomous Agent System". Their design has a long-lived Router session that only talks to humans and dispatches work, isolated Worker sessions with one per ticket, event triggers batched per turn, and a watchdog. Their README calls it a research prototype, and its stated philosophy is to "take as little human attention as possible, and give as much value as possible".
 
-Then open your agent inside herdr and say "Ddolmeng mode".
+We have been running the same shape for about six months, in public:
+
+- 2026-04-18: team mode lands in omo, several agent sessions in terminal panes with a worktree each ([f1268c0](https://github.com/code-yeongyu/oh-my-openagent/commit/f1268c0), [e303fee](https://github.com/code-yeongyu/oh-my-openagent/commit/e303fee)).
+- 2026-05-06: the Ddolmeng name enters the omo README ([#3807](https://github.com/code-yeongyu/oh-my-openagent/pull/3807)).
+- 2026-10-07: the upstream repository published Dori mode, as `omo-dori-mode-experimental` ([ce53e4d](https://github.com/sisyphuslabs/dori-superagent/commit/ce53e4d)): one agent hands each job to its own agent session in a herdr tab and closes it only after the work is done. The git history is public.
+- 2026-10-31: DeepSeek's prototype gets its first commit.
+- Around 2026-11-01: DeepSeek's article.
+
+It is how we work every day. omo has 70k+ stars. Over the 31 days from 2026-10-03 to 2026-11-02, the [author's GitHub contribution calendar](https://github.com/code-yeongyu) shows 38,656 contributions: about 1,250 a day on average, with peaks of 2,227 on 2026-10-16 and 2,001 on 2026-10-29. That is up to ~2,000 contributions a day, produced with the full version of this setup.
+
+The harness at the root of this repo is the minimal version: the part that runs on herdr and omo alone, with nothing else attached.
+
+## Same structure, same philosophy
+
+Put DeepSeek's prototype docs next to Ddolmeng and the concepts line up one for one, in the structure of the pipeline and in the rules of their [philosophy doc](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/main/docs/000-philosophy.md).
+
+
+### Structure
+
+| DeepSeek dsh-superagent | Ddolmeng |
+|---|---|
+| Source: GitHub, Feishu | Ddolmeng lives in chat: Slack, Discord, Telegram |
+| Trigger, then Eval, then Ticket | One task asked in chat becomes one ticket |
+| Executor session per ticket: one session, one work directory | One coding-agent session per task, run on omo, many in parallel |
+| Channel: answers in the original conversation, with a PR for example | Reports in the same channel, one status message per task, edited in place |
+| Panel: shows only what needs a person | The ticket board and Notion stay current on their own |
+
+### Philosophy
+
+| DeepSeek dsh-superagent | Ddolmeng |
+|---|---|
+| Least human attention, most value | Short messages, no emojis, a ping only after the merge |
+| Acts only when asked or when a written team rule allows it | People set direction and bring new ideas; Ddolmeng starts no work nobody asked for |
+| Speaks only when a person must act, one question at a time | A decision comes with options, its own recommendation and one picture |
+| Reports honestly, never works around a block | No "done" without proof; checked against a real case, and the report is the merged result |
+
+The Ddolmeng column is our production Ddolmeng and Ddolmeng mode (`skills/ddolmeng-mode`). The harness at the root of this repo implements its lane, inbox, duty and merge-gate part on herdr and omo.
+
+## Architecture
+
+![architecture](docs/architecture.png)
+
+Three roles, each an omo session in a herdr pane. herdr provides the workspaces, tabs and panes, recognises omo in a pane as an agent, and reports its state (idle, working, blocked, done) over its CLI. ddolmeng reads that state before it does anything to a pane.
+
+The lead is the only session that talks to you. It turns a request into a brief, opens a lane with `ddolmeng start`, reads what lanes send back, and merges.
+
+A lane is one omo session in its own herdr tab, started with one brief and the lane rules appended to it (`prompts/lane-footer.md`). It reports milestones with `ddolmeng report` and finishes with `ddolmeng ready`, which refuses to go out without an evidence link.
+
+The duty loop is `ddolmeng duty --interval 60`, a plain process in a pane next to a duty omo session. Each tick it flushes queued messages into panes that have gone idle, nudges lanes that have been silent, escalates to the lead, and marks a lane whose pane vanished as lost.
+
+State is JSON on disk under `~/.ddolmeng` (or `$DDOLMENG_HOME`): `lanes/`, `inbox/`, `briefs/`, `receipts/`. The only long-running process the harness adds is the duty loop, and the only runtime dependency is Bun.
+
+![lane lifecycle](docs/lane-flow.png)
+
+`ddolmeng start <key> --brief FILE` writes the brief plus the lane rules to `~/.ddolmeng/briefs/<key>.md`, opens a tab, runs `omo 'Read your brief at <path> and execute it. Your lane key is <key>.'`, records the lane as `working`, and sends the lead `[START <key>]`. From there the lane reports (`[REPORT <key>]`, or `[REPORT <key> WAITING]` when it is blocked outside its own pane) and ends with `[READY <key>]` plus its evidence links. The lead checks the evidence, runs `ddolmeng review` and `ddolmeng merge` when there is a PR, and closes the lane with `ddolmeng done <key>`. A lane that stays idle gets a nudge at 10 and 20 minutes and is escalated to the lead at 40 (`[ESCALATE <key>]`). A lane whose pane disappears before READY is reported as `[LOST <key>]`.
+
+## Mapping to DeepSeek's super-agent
+
+| DeepSeek super-agent | ddolmeng | In this repo |
+|---|---|---|
+| Router session: talks to humans, dispatches | LEAD session: the only one that talks to the human; opens lanes, merges | `prompts/lead.md`, `up()` in `src/cli.ts` |
+| Worker session, one per ticket | LANE: one omo session per task in its own herdr tab, with its own brief | `startLane()` in `src/harness.ts`, `prompts/lane-footer.md` |
+| Ticket + Mandate | brief file + lane rules footer, and a READY that must carry evidence | `~/.ddolmeng/briefs/<key>.md`, `ready()` in `src/harness.ts` |
+| Trigger batching: events batched per turn | pane inbox: messages to a busy pane queue and arrive as one batch when it goes idle | `send()`, `flushInbox()` in `src/harness.ts`; `inbox/` in `src/store.ts` |
+| Watchdog | DUTY loop: flushes inboxes, nudges at 10/20 minutes, escalates at 40, detects lost panes | `dutyTick()` in `src/harness.ts`, `prompts/duty.md`, `prompts/nudge.md` |
+| Admission matrix, `maxWorkers` (default 3) | none here; `ddolmeng start` refuses only a key that is already open | `startLane()` in `src/harness.ts` |
+| not in the prototype | gated merge: CLEAR review receipt at the exact head SHA plus green checks; an empty check list is never green | `review()`, `mergeGate()` in `src/harness.ts`, `prompts/review.md`, `receipts/` in `src/store.ts` |
+| not in the prototype | one-voice rule: lanes and duty never talk to the human | `prompts/lead.md`, `prompts/duty.md`, `prompts/lane-footer.md` |
+| not in the prototype | full-text answer ledger: each lane's final answer, evidence links and log kept on disk | `Lane.final`, `Lane.log` in `src/store.ts` |
 
 ## Quick start
 
-1. Run the install above. It writes `~/.ddolmeng/config.json` from the example, and every step below edits that file.
-2. Start your agent in the herdr pane the Ddolmeng will live in, and set `leadPane` to what `herdr pane current` prints there. Lane reports come back to that pane.
-3. Give the bot its token through the environment: `DDOLMENG_DISCORD_TOKEN`, `DDOLMENG_TELEGRAM_TOKEN` or `DDOLMENG_SLACK_TOKEN`. On Discord, also fill the `discord` block (`ownerId`, `guildId`, `dmChannelId`, all empty by default) and turn on your bot's Message Content intent.
-4. Set `defaultCwd` to the repo lanes should work in, and `hooks.threadReply` to your messenger CLI as an argv list, so a lane can post its own progress.
-5. Tell the agent "Ddolmeng mode". It asks what to call itself, greets you through the bot, and arms its monitors.
-6. Message the bot and ask for something small. `ddolmeng can-launch` says whether the host has room for a lane, and `ddolmeng sync` shows what it is tracking.
-
-The long form, tool by tool with a verify command for each, is in [`references/setup.md`](skills/ddolmeng-mode/references/setup.md).
-
-## Requirements
-
-- [bun](https://bun.sh) 1.3 or newer, and git
-- [herdr](https://herdr.dev), the terminal multiplexer the lanes run in
-- a coding agent that loads skills (built for [OmO](https://github.com/code-yeongyu/oh-my-openagent); the agent command is configurable)
-- `gh` (the GitHub CLI) for checking merged PRs and closed issues; `npm` for published versions
-- [agent-messenger](https://github.com/agent-messenger/agent-messenger) for the bot itself
-
-macOS gets the full host guard. On Linux, load and disk work, and memory and swap read as unknown.
-
-## Naming your Ddolmeng
-
-The first thing a Ddolmeng does is ask you what it should be called. "Ddolmeng" is fine. So is a name that ends in Ddolmeng, like ShipDdolmeng or WorkDdolmeng, which helps when you run more than one. It uses that name for the bot, for how it signs off, and for the mode, so next time "ShipDdolmeng mode" is all you have to say.
-
-## Using Slack
-
-If you pick Slack, the Ddolmeng asks one more question and waits for your answer:
-
-- **User token**: it acts as a real member of your workspace. That takes a paid seat, which you pay for. It reads everything that member can see and can keep a green online dot.
-- **Bot token**: it's a Slack app. There's no seat cost, but it only sees channels it's invited to, within the scopes you gave the app.
-
-## How the Ddolmeng writes
-
-It talks the way you do. If you write short, casual and lowercase, it answers short, casual and lowercase. It uses no emojis, in any language. When a reply has several parts, it sends a few short messages instead of one long block, each sent as soon as it's ready, with no artificial pauses. A single status that keeps changing is the exception: that stays one message, edited in place.
-
-## Configuration
-
-Everything lives in `~/.ddolmeng/config.json`, and every field is optional. The ones you will want to set:
-
-| Field | What it is |
-|---|---|
-| `leadPane` | your Ddolmeng's own herdr pane (`herdr pane current`). Lanes report here. |
-| `laneWorkspace` | the herdr workspace new lane tabs open in |
-| `defaultCwd` | where lanes start, and the repo whose worktrees they own |
-| `agentCommand` | how to start an agent, as an argv list with `{model}` and `{prompt}` |
-| `hooks.threadReply`, `hooks.threadDone` | your messenger CLI, as argv lists with `{thread}` and `{text}`, so lanes can post progress and be marked done |
-
-The rest (timings, thresholds, heavy-slot count) has sensible defaults. The full table is in [`references/scripts.md`](skills/ddolmeng-mode/references/scripts.md). `DDOLMENG_CONFIG`, `DDOLMENG_STATE_DIR` and `DDOLMENG_LEAD_PANE` override the file.
-
-Nothing secret and nothing specific to one machine goes in the config file. Those come from the environment, or on macOS from the Keychain by name: `DDOLMENG_DISCORD_TOKEN`, `DDOLMENG_TELEGRAM_TOKEN`, `DDOLMENG_SLACK_TOKEN` (with `DDOLMENG_SLACK_COOKIE` for a user token), `SONIOX_API_KEY` for voice notes, `DDOLMENG_JEV_API_KEY` for the KakaoTalk filter, and `DDOLMENG_GIT_NAME` / `DDOLMENG_GIT_EMAIL` if you want the installer to set a commit identity when git has none.
-
-The KakaoTalk filter keeps its own file, `~/.ddolmeng/kakao-filter.config.json`, also optional in every key: your self-chat ids, the sender ids the bot posts as, your own sender ids, delegated and priority rooms, your name, your business keywords, and which Keychain item holds the classifier key. The table is in [`references/kakao.md`](skills/ddolmeng-mode/references/kakao.md).
-
-## Onboarding
-
-On first setup, before it reads anything of yours, the Ddolmeng asks whether it may learn how you work: your tools, what you're working on and why, who you and your company are. Only if you say yes does it look at your tools, one at a time. For each one it says which integration it would use and what that reads, for example a CLI that reads Gmail and Calendar so it can watch your schedule, and asks before it touches it. Tools you decline are skipped and remembered.
-
-Everything is read-only. It writes what it learns to memory as it goes and ends with a short summary of what it knows and what's still missing. The full process is in [`references/onboarding.md`](skills/ddolmeng-mode/references/onboarding.md).
-
-## Routing a request
-
-The Ddolmeng decides on its own how to handle each message.
-
-- Questions, status checks, lookups and small edits get answered directly, with no new session.
-- Code that ends in a PR, multi-step work, and anything long or parallel gets a lane. If an idle lane already owns that repo, the work goes there instead.
-- When the host is short on memory, disk or panes (`ddolmeng can-launch` says HOLD), nothing new opens. The work is queued and the Ddolmeng tells you why.
-- New work gets a new thread. A follow-up goes back to its original thread, reopening the old session if its lane was closed. A quick question is answered where you asked it.
-
-## The session registry
-
-Every lane gets one JSON file under `~/.ddolmeng/state/lanes/`. It maps the messenger thread to the herdr pane, the pane to the agent's own session id, and records a status: `working`, `done-claimed`, `verified-done`, `not-done` or `closed`. Each change is kept in a history.
-
-`ddolmeng sync` compares that against the panes that are actually running and tells you what drifted: a pane that went away, a session id that changed, a lane with no way to prove it's finished. It never deletes anything. Add `--write` and it saves the session ids it found.
-
-## The 5-minute done flow
-
-A lane says it's finished:
+You need Bun 1.3 or newer, herdr, omo, and the GitHub CLI `gh` (used for PR head SHAs, checks and the merge).
 
 ```sh
-ddolmeng claim-done fix-login --evidence "merged acme/app#412 (a1b2c3d)"
+git clone https://github.com/floweredao/ddolmeng-mode
+cd ddolmeng-mode
+bun install
+bun link   # puts `ddolmeng` on your PATH; or write `bun src/cli.ts` wherever `ddolmeng` appears below
 ```
 
-The Ddolmeng sees `LANE_DONE_CLAIMED`, and the lane is told it closes in five minutes. You can push back in that window:
+Start herdr, then from a shell:
 
 ```sh
-ddolmeng object-done fix-login --reason "the changelog entry is missing"
+ddolmeng up
+# UP lead=w1:p1 duty=w1:p2 loop=w1:p3 home=~/.ddolmeng
 ```
 
-The reason goes straight to the lane, which keeps working and claims again later. If nobody objects, `ddolmeng watch` closes the lane once the window is up. Before it does, it reads every `Done =` signal live again, and it refuses if a worktree still has commits that never reached a remote or uncommitted tracked changes. Either one turns the claim back into not-done, with the reason. Restarting the watcher doesn't reset the clock.
+That opens a herdr workspace named `ddolmeng` with a lead pane (omo with `prompts/lead.md` appended to its system prompt), a duty pane (omo with `prompts/duty.md`), and the duty loop below it. Talk to the lead pane. It writes a brief (goal, inputs, deliverable, stop condition, constraints; see [`examples/brief.md`](examples/brief.md)) and opens lanes itself, and you can do the same from the shell:
 
-### What counts as done
-
-A lane's `Done =` line lists signals the watcher can check for itself:
-- a PR merged;
-- an issue closed;
-- a package version published;
-- for work that never ends in a PR (a local setup, a QA pass, a running service): a command that exits 0, a file with the expected hash or JSON field, or a URL that answers with the expected status and body.
-
-```
-Done = command ["bun","test"] stdout~" 0 fail"; file qa/report.json json:.passed=true; url http://localhost:3000/health body~"ready"
+```sh
+ddolmeng start fix-flaky-login --brief examples/brief.md
+# STARTED fix-flaky-login pane=w1:p4 brief=~/.ddolmeng/briefs/fix-flaky-login.md
+ddolmeng status
+# lead=w1:p1 duty=w1:p2 home=~/.ddolmeng
+# fix-flaky-login          working  w1:p4    active 0m ago  start: examples/brief.md
 ```
 
-The watcher runs each check itself when it closes the lane, with no shell, and never takes the lane's word for it. A signal it can't parse is refused when the lane is launched. The full syntax is in [`references/sessions.md`](skills/ddolmeng-mode/references/sessions.md).
+A lane key matches `^[a-z][a-z0-9-]{1,40}$`, and a key that is already open is refused.
 
-## Commands
+Inside a lane, omo reports and finishes with the commands the lane rules hand it:
 
-| Command | What it does |
-|---|---|
-| `ddolmeng launch <key> ...` | write the lane footer into the brief, open a tab, start the agent, check for startup errors |
-| `ddolmeng adopt <key> --pane ID ...` | register a lane that's already running |
-| `ddolmeng sync [--write]` | registry against live panes, plus drift |
-| `ddolmeng claim-done` / `object-done` / `close` | the done flow |
-| `ddolmeng watch` | the auto-close watcher; run it as a persistent monitor |
-| `ddolmeng freshness [--loop MIN]` | nudge lanes that went quiet, then post their last report to their thread |
-| `ddolmeng dead-panes [--loop MIN]` | report agent panes that stopped |
-| `ddolmeng guard [--loop MIN]` | alert on load, memory, disk and pane count |
-| `ddolmeng heavy <label> -- <cmd>` | run a build or test suite only when a slot is free and load is low |
+```sh
+ddolmeng report fix-flaky-login --text 'reproduced: 1 failure in 20 runs, shared session fixture'
+ddolmeng report fix-flaky-login --status waiting --text 'WAITING: checks on owner/repo#12'
+ddolmeng ready fix-flaky-login --text 'root cause fixed in owner/repo#12, checks green' --evidence https://github.com/owner/repo/pull/12
+```
 
-Text sent to a pane always goes as one argument, never through a shell string, and the CLI checks that Enter actually landed.
+The lead, on `[READY fix-flaky-login]`:
 
-## Utilities
+```sh
+ddolmeng review owner/repo#12            # fresh omo reviewer pinned to the head SHA; writes a receipt; exit 0 on CLEAR
+ddolmeng merge owner/repo#12 --dry-run   # MERGE_OK ... (dry run), or MERGE_REFUSED <why> with exit 2
+ddolmeng merge owner/repo#12             # gh pr merge --squash --match-head-commit <sha>
+ddolmeng done fix-flaky-login            # closes the lane's pane; only a READY lane can be closed
+```
 
-The CLI also carries the messenger pieces a Ddolmeng needs. You can import them as typed modules from `scripts/src/messenger/`.
+`ddolmeng send <lead|duty|key|pane> --text '...'` delivers a message to a pane, or queues it when the pane is busy. `ddolmeng role <lead|duty> [PANE]` registers a pane by hand when you did not use `ddolmeng up`. `--text` can be left off to read the message from stdin. The commands the agents see are rendered with the full path to `src/cli.ts` and `DDOLMENG_HOME` set, so `ddolmeng` does not need to be on their PATH. Environment: `DDOLMENG_HOME` (state directory, default `~/.ddolmeng`), `DDOLMENG_AGENT_CMD` (default `omo`), `DDOLMENG_HERDR_SESSION` (a named herdr session), `DDOLMENG_CMD` (how the agents are told to call ddolmeng).
 
-| Command | What it does |
-|---|---|
-| `ddolmeng send slack\|telegram\|discord --to T --text X [--thread ID] [--edit ID]` | post or edit a message; rate limits are retried, and text containing `$(` is refused |
-| `ddolmeng presence slack\|discord` | keep the account shown online (a Discord bot on the gateway, or a Slack user account through a web-client socket tickled every minute) |
-| `ddolmeng transcribe <file>` | turn a voice note into text through your `hooks.transcribe` command |
-| `ddolmeng can-launch` | tell whether there's room for another lane |
-| `ddolmeng inbound slack [--loop MIN]` | catch everything addressed to the Ddolmeng on Slack: unread replies from the Threads view, new replies in any thread it posted in (even untagged ones), and DMs or channels with unread mentions |
+## What the harness enforces
 
-The modules also cover a few things that have no command:
-- Telegram: `sendMessageDraft` streaming that starts at "Thinking…", forum topics, and HTML tables.
-- Discord: threads you can start, rename and archive.
-- Slack: file uploads.
-- `typingWhile`, which shows the typing indicator while a piece of work runs.
+One voice. The lead is the only session that talks to you (`prompts/lead.md`). The lane rules say every fact meant for the human goes to the lead (`prompts/lane-footer.md`, rule 3), and the duty session never merges and never talks to the human (`prompts/duty.md`). Everything a lane does reaches the lead pane as a prompt: `[START]`, `[REPORT]`, `[READY]`, `[LOST]`, `[ESCALATE]`.
 
-Every message the Ddolmeng posts on Slack records its thread, whichever helper sent it. A reply under a root it posted with a raw API call still reaches it, which is the case a plain message-event listener misses.
+READY needs evidence. `ddolmeng ready` refuses without at least one `--evidence` link and without final answer text (`ready()` in `src/harness.ts`). The text and links are stored on the lane record as `final`, and `ddolmeng done` refuses any lane that is not `ready`, so no lane closes without a recorded answer.
 
-Tokens come from `DDOLMENG_SLACK_TOKEN` (with `DDOLMENG_SLACK_COOKIE` for a user token), `DDOLMENG_TELEGRAM_TOKEN` and `DDOLMENG_DISCORD_TOKEN`.
+Busy panes are never interrupted. `ddolmeng send` asks herdr for the pane's agent state first. `idle`, `done`, or a plain shell get the message now; anything else has it queued in `~/.ddolmeng/inbox/`, and the command prints `QUEUED`. The duty loop delivers the queue when the pane goes idle, as a single message that starts with "N messages arrived while you were busy" (`send()` and `flushInbox()` in `src/harness.ts`). `ddolmeng done` waits the same way: it refuses to close a pane that herdr reports as working or blocked.
 
-## Troubleshooting
+Nudges at 10, 20 and 40 minutes. `NUDGE_MINUTES = [10, 20, 40]` in `src/harness.ts`. A lane that has not reported for 10 minutes, and whose pane is not working, gets `prompts/nudge.md` in its pane. At 20 it gets it again. At 40 the duty loop stops nudging and sends the lead `[ESCALATE <key>]`. A `working` pane resets the idle clock, a lane that reported `--status waiting` or whose pane is `blocked` is left alone, any new report resets the nudge count, and a pane that disappears is reported as `[LOST <key>]`.
 
-| What you see | Why, and what to do |
-|---|---|
-| `ddolmeng: command not found` | `bun link` did not reach your PATH. Run `bun link` in `skills/ddolmeng-mode/scripts` and put `~/.bun/bin` on PATH. |
-| Your agent does not know the skill | It loads skills from another folder. Rerun the install with `SKILLS_DIR=<that folder>`. |
-| `install.sh` ends with "Still to do" lines | Each line is a step it could not take for you. Do them and run it again; it never overwrites a file or restarts a running service. |
-| `ddolmeng sync` finds no panes | It is talking to a different herdr server. Check `herdr status server`, and `HERDR_SOCKET_PATH` if you set it. |
-| Discord inbound stops with a 4014 close | The Message Content intent is off. Turn it on in the Developer Portal, under Bot. |
-| The bot stays silent | No token in the environment, or `ownerId` / `dmChannelId` are still empty. |
-| A lane never closes | Its `Done =` signals cannot be proved. `ddolmeng watch` prints the refusal; run each signal by hand to see which one fails. |
-| Voice notes arrive as `[voice]` with no text | No speech-to-text key. Set `SONIOX_API_KEY`, or add the Keychain item `soniox-api-key` / `ddolmeng`. |
-| The KakaoTalk filter wakes on everything | It wakes rather than drop work it cannot classify. Check the classifier key (`DDOLMENG_JEV_API_KEY`, or the Keychain item named in `kakao-filter.config.json`). |
-| It wakes on nothing you expect | The filter config is empty by design. Fill `self_chat_ids`, `bot_sender_ids` and `owner_sender_ids` with your own ids. |
+Merge needs a CLEAR receipt at the exact head and green checks. `ddolmeng merge` reads the PR's head SHA with `gh`, then requires a receipt for that SHA in `~/.ddolmeng/receipts/` with verdict `CLEAR`. Only `ddolmeng review` writes receipts. It runs a fresh non-interactive omo (`omo -p --no-session`, optionally `--model`) on `prompts/review.md` pinned to that SHA, and when the reviewer prints no `VERDICT:` line, no receipt is written. Then `gh pr checks` must return at least one check, every check must be `pass` or `skipping`, and at least one must be `pass`. An empty check list is refused with "an empty check list is never green". The merge itself is `gh pr merge --squash --match-head-commit <sha>`. A push after the review changes the head SHA, so the receipt no longer matches and the merge is refused (`review()` and `mergeGate()` in `src/harness.ts`).
+
+## Ddolmeng mode (`skills/ddolmeng-mode`)
+
+Ddolmeng mode is the messenger-facing half, published in this repository on 2026-10-07. It turns one coding-agent session into an always-on agent you talk to over a messenger. That session hands each job to its own agent session in a herdr tab, keeps a registry of every session it started, and closes one only after the work is proven done: a merged PR, a closed issue, a published version, or a check it can run itself. It ships as a skill (`skills/ddolmeng-mode/SKILL.md` plus `references/`) and its own Bun + TypeScript CLI, also called `ddolmeng`.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/floweredao/ddolmeng-mode/main/install.sh | bash
+```
+
+That clones this repo to `~/.ddolmeng/src`, links the skill into `~/.agents/skills/ddolmeng-mode`, puts Ddolmeng mode's `ddolmeng` on your PATH with `bun link`, and copies an example config to `~/.ddolmeng/config.json`. Commands, configuration, routing and the done protocol are in [`skills/ddolmeng-mode/SKILL.md`](skills/ddolmeng-mode/SKILL.md) and its [`references/`](skills/ddolmeng-mode/references/).
+
+Both the harness and Ddolmeng mode ship a command named `ddolmeng`. Install one of them per machine, or run the harness as `bun src/cli.ts` and leave `ddolmeng` to Ddolmeng mode. The harness's own prompts call it by the full path to `src/cli.ts`, so the agents it starts never depend on which `ddolmeng` is on PATH.
+
+## What this is not
+
+A minimal experiment. The harness is about 660 lines of TypeScript on Bun with zero runtime dependencies, and it is not our production stack. Left out on purpose: the cross-machine mesh, heavy-slot scheduling, the chat and ticket-tracker bridges, and receipts for whole test suites. What is here is the part that runs on herdr and omo alone: roles, lanes, the inbox, the duty loop, and the review and merge gate. Ddolmeng mode in `skills/ddolmeng-mode` is a separate CLI with its own messenger pieces, host guard and heavy-slot runner; the harness imports nothing from it.
 
 ## Tests
 
-CI runs on every pull request and every push to `main`: the test suite, the typecheck, and a syntax check of the shipped shell scripts ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). The same thing locally:
+`bun test ./test/` at the repo root runs the harness's 9 tests and calls no model. Plain `bun test` would also pick up the Ddolmeng mode tests.
+
+Eight unit tests (`test/harness.test.ts`) run against a fake herdr (`test/fake.ts`): a recorder that stands in for the `herdr` and `gh` binaries, holds panes with a settable agent status, and has a clock the tests move. They cover lane start and READY, the queue-and-batch behaviour of a busy lead, refused unknown targets, nudges at 10 and 20 with escalation at 40 and WAITING lanes left alone, the working and lost states, every branch of the merge gate (no receipt, BLOCK, empty check list, a red check, all checks skipped, CLEAR plus green), and a reviewer with no VERDICT line.
+
+One end-to-end test (`test/e2e.test.ts`) starts a real herdr server in an isolated named session, creates a workspace, registers a lead pane, and starts a lane whose agent is `test/fixtures/fake-agent.sh` in place of omo. The script reads its brief, calls `ddolmeng report` and `ddolmeng ready`, and the test checks that `[START]`, `[REPORT]` and `[READY]` arrive in the lead pane and that `ddolmeng done` closes the lane. It is skipped when `herdr` is not on PATH. `bun run typecheck` runs `tsc --noEmit`.
+
+Ddolmeng mode has its own 68 tests, against fake herdr, git and gh:
 
 ```sh
-cd skills/ddolmeng-mode/scripts
-bun install
-bun test           # behaviour tests against fake herdr, git and gh
-bunx tsc --noEmit  # typecheck
+cd skills/ddolmeng-mode/scripts && bun install && bun test
 ```
-
-The tests never touch a real pane, repo or GitHub.
-
-## Contributing
-
-Issue first, then a `<type>/<issue>-<slug>` branch, then a PR with the commands you ran and what they printed. The details are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-MIT
-
-## Migrate from OmOMeow
-
-If you set up the older OmOMeow mode from the gist, your bot keeps working. Four changes turn it into a Ddolmeng.
-
-1. **Pick a Ddolmeng name.** "Ddolmeng" on its own, or one that ends in Ddolmeng, like ShipDdolmeng or WorkDdolmeng. Tell your agent: "From now on your name is ShipDdolmeng and this is ShipDdolmeng mode." From then on, "ShipDdolmeng mode" is the keyword that turns it on, in place of "OmOMeow mode".
-2. **Rename the bot and change its picture.**
-   - Telegram: open @BotFather, send `/setname`, pick the bot and send the new name. Then send `/setuserpic`, pick the bot and send the new image. The default Ddolmeng picture is [`skills/ddolmeng-mode/assets/ddolmeng-avatar.png`](skills/ddolmeng-mode/assets/ddolmeng-avatar.png); use any image you like. A bot's name and picture can only be changed through BotFather.
-   - Discord: in the Developer Portal, open your application. On the **Bot** page change the username and the icon, and on **General Information** change the app name and icon as well (the same default picture works), then save.
-3. **Install this repo** with the one-line install above, and tell your agent "ShipDdolmeng mode". It picks up the skill and the `ddolmeng` CLI in place of the old pasted prompt.
-4. **Run onboarding** if your OmOMeow never did. Just say "run onboarding".
-
-Your existing threads, topics and memory stay as they are.
+MIT, see [LICENSE](LICENSE).
