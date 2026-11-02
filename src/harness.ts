@@ -247,12 +247,27 @@ export async function review(d: Deps, prId: string, model?: string): Promise<{ v
   return { verdict, sha };
 }
 
+async function assertTreeIsHead(d: Deps, sha: string, when: "before" | "after"): Promise<void> {
+  const at = (await d.exec("git", ["rev-parse", "HEAD"])).stdout.trim();
+  if (at !== sha) {
+    throw new Refusal(
+      `VERIFY_REFUSED the working tree is at ${at.slice(0, 12) || "an unknown commit"}, not the PR head ${sha.slice(0, 12)} (${when} the run)`,
+    );
+  }
+  const dirty = (await d.exec("git", ["status", "--porcelain"])).stdout.trim();
+  if (dirty) throw new Refusal(`VERIFY_REFUSED the working tree has uncommitted changes (${when} the run)`);
+}
+
 /** Runs a verification command against the exact PR head and records whether it passed. */
 export async function verifyLocally(d: Deps, prId: string, command: readonly string[]): Promise<VerifyReceipt> {
   if (command.length === 0) throw new Refusal("give the command after --, e.g. ddolmeng verify o/r#7 -- bun test");
   const pr = parsePr(prId);
   const sha = await headSha(d, pr);
+  // The receipt claims the command ran against this exact head, so prove it:
+  // the tree must BE that commit and be clean, before and after the run.
+  await assertTreeIsHead(d, sha, "before");
   const res = await d.exec(command[0]!, command.slice(1));
+  await assertTreeIsHead(d, sha, "after");
   const receipt: VerifyReceipt = {
     pr: pr.id,
     sha,
@@ -296,7 +311,7 @@ export async function mergeGate(
     if (bad.length > 0) throw new Refusal(`MERGE_REFUSED checks not green: ${bad.map((c) => `${c.name}=${c.bucket}`).join(", ")}`);
     if (!checks.some((c) => c.bucket === "pass")) throw new Refusal("MERGE_REFUSED every check was skipped");
   }
-  const basis = local ? " (local evidence)" : "";
+  const basis = local ? ` (local evidence: ${local.command})` : "";
   if (opts.dryRun) return `MERGE_OK ${pr.id} head=${sha} (dry run)${basis}`;
   const method = opts.method === "squash" ? "--squash" : "--merge";
   await gh(d, ["pr", "merge", String(pr.number), "--repo", pr.repo, method, "--match-head-commit", sha]);

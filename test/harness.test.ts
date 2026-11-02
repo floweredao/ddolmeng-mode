@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { main } from "../src/cli.ts";
 import { done, dutyTick, mergeGate, ready, Refusal, report, review, send, startLane, verifyLocally } from "../src/harness.ts";
 import { World } from "./fake.ts";
 
@@ -149,7 +150,7 @@ describe("review + merge gate", () => {
     w.runner = () => ({ code: 0, stdout: "69 pass" });
     const r = await verifyLocally(d, "o/r#9", ["bun", "test"]);
     expect([r.ok, r.sha]).toEqual([true, head]);
-    expect(await mergeGate(d, "o/r#9")).toBe(`MERGED o/r#9 head=${head} (local evidence)`);
+    expect(await mergeGate(d, "o/r#9")).toBe(`MERGED o/r#9 head=${head} (local evidence: bun test)`);
     expect(w.calls.at(-1)!.argv).toContain("--match-head-commit");
 
     // merges as a merge commit by default; --squash is opt-in
@@ -161,6 +162,41 @@ describe("review + merge gate", () => {
     // red checks still win over local evidence when CI does report
     gh(w, [{ name: "test", bucket: "fail" }]);
     await expect(mergeGate(d, "o/r#9")).rejects.toThrow("test=fail");
+  });
+
+  test("verify refuses unless the working tree is exactly the PR head and clean", async () => {
+    const { w, d } = setup();
+    gh(w, []);
+
+    w.gitHead = "c".repeat(40);
+    await expect(verifyLocally(d, "o/r#9", ["bun", "test"])).rejects.toThrow("not the PR head");
+    expect(d.store.verify("o/r#9", head)).toBeUndefined();
+
+    w.gitHead = head;
+    w.gitDirty = " M src/a.ts";
+    await expect(verifyLocally(d, "o/r#9", ["bun", "test"])).rejects.toThrow("uncommitted changes");
+    expect(d.store.verify("o/r#9", head)).toBeUndefined();
+
+    // the tree moving under the command is caught after the run too
+    w.gitDirty = "";
+    w.runner = () => { w.gitHead = "d".repeat(40); return { code: 0, stdout: "" }; };
+    await expect(verifyLocally(d, "o/r#9", ["bun", "test"])).rejects.toThrow("after the run");
+    expect(d.store.verify("o/r#9", head)).toBeUndefined();
+  });
+
+  test("the CLI splits -- so command flags reach the runner, and --squash reaches gh", async () => {
+    const { w, d } = setup();
+    gh(w, []);
+    await review(d, "o/r#9");
+    let seen: readonly string[] = [];
+    w.runner = (_cmd, argv) => { seen = argv; return { code: 0, stdout: "" }; };
+
+    expect(await main(["verify", "o/r#9", "--", "bun", "test", "--bail"], d)).toBe(0);
+    expect(seen).toEqual(["test", "--bail"]);
+    expect(d.store.verify("o/r#9", head)!.command).toBe("bun test --bail");
+
+    expect(await main(["merge", "o/r#9", "--squash"], d)).toBe(0);
+    expect(w.calls.at(-1)!.argv).toContain("--squash");
   });
 
   test("verifyLocally refuses an empty command", async () => {

@@ -20,7 +20,7 @@ const USAGE = `ddolmeng - a proactive multi-session harness on herdr + omo
   ddolmeng verify <owner/repo#N> -- <command ...> run the command at the exact head -> local evidence receipt
   ddolmeng merge <owner/repo#N> [--dry-run] [--squash]
                                                   CLEAR receipt at head + green checks, or local evidence when
-                                                  the repository reports no checks -> squash merge
+                                                  the repository reports no checks -> merge commit
   ddolmeng done <key>                             lead closes a READY lane
   ddolmeng status
 
