@@ -14,6 +14,7 @@ export class World {
   next = 1;
   gh: (argv: readonly string[]) => { code: number; stdout: string } = () => ({ code: 1, stdout: "" });
   reviewer: (argv: readonly string[]) => { code: number; stdout: string } = () => ({ code: 0, stdout: "VERDICT: CLEAR" });
+  runner: (cmd: string, argv: readonly string[]) => { code: number; stdout: string } = () => ({ code: 0, stdout: "ok" });
 
   addPane(id: string, status: AgentStatus = "idle"): Pane {
     const p = { status, received: [], ran: [] };
@@ -24,7 +25,8 @@ export class World {
   exec: Exec = async (cmd, argv) => {
     this.calls.push({ cmd, argv });
     if (cmd === "gh") return { ...this.gh(argv), stderr: "" };
-    if (cmd !== "herdr") return { ...this.reviewer(argv), stderr: "" };
+    if (cmd === "omo") return { ...this.reviewer(argv), stderr: "" };
+    if (cmd !== "herdr") return { ...this.runner(cmd, argv), stderr: "" };
     const ok = (result: unknown) => ({ code: 0, stdout: JSON.stringify({ result }), stderr: "" });
     const [group, verb, id] = argv;
     if ((group === "tab" || group === "workspace") && verb === "create") {

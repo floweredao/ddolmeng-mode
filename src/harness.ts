@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Herdr, shq, spawnExec, type AgentStatus, type Exec } from "./herdr.ts";
-import { Store, type Lane, type Role } from "./store.ts";
+import { Store, type Lane, type Role, type VerifyReceipt } from "./store.ts";
 
 export const NUDGE_MINUTES = [10, 20, 40] as const;
 const KEY_RE = /^[a-z][a-z0-9-]{1,40}$/;
@@ -247,10 +247,32 @@ export async function review(d: Deps, prId: string, model?: string): Promise<{ v
   return { verdict, sha };
 }
 
+/** Runs a verification command against the exact PR head and records whether it passed. */
+export async function verifyLocally(d: Deps, prId: string, command: readonly string[]): Promise<VerifyReceipt> {
+  if (command.length === 0) throw new Refusal("give the command after --, e.g. ddolmeng verify o/r#7 -- bun test");
+  const pr = parsePr(prId);
+  const sha = await headSha(d, pr);
+  const res = await d.exec(command[0]!, command.slice(1));
+  const receipt: VerifyReceipt = {
+    pr: pr.id,
+    sha,
+    ok: res.code === 0,
+    command: command.join(" "),
+    at: d.now(),
+    output: `${res.stdout}${res.stderr}`.trim().slice(-4000),
+  };
+  d.store.saveVerify(receipt);
+  return receipt;
+}
+
 type Check = { name: string; bucket: string };
 
 /** Merge only when the exact current head has a CLEAR review receipt and every check passed. An empty check list is never green. */
-export async function mergeGate(d: Deps, prId: string, opts: { dryRun?: boolean } = {}): Promise<string> {
+export async function mergeGate(
+  d: Deps,
+  prId: string,
+  opts: { dryRun?: boolean; method?: "merge" | "squash" } = {},
+): Promise<string> {
   const pr = parsePr(prId);
   const sha = await headSha(d, pr);
   const receipt = d.store.receipt(pr.id, sha);
@@ -258,13 +280,27 @@ export async function mergeGate(d: Deps, prId: string, opts: { dryRun?: boolean 
   if (receipt.verdict !== "CLEAR") throw new Refusal(`MERGE_REFUSED review at ${sha.slice(0, 12)} is ${receipt.verdict}`);
   const checksRes = await d.exec("gh", ["pr", "checks", String(pr.number), "--repo", pr.repo, "--json", "name,bucket"]);
   const checks: Check[] = checksRes.stdout.trim().startsWith("[") ? JSON.parse(checksRes.stdout) : [];
-  if (checks.length === 0) throw new Refusal("MERGE_REFUSED no checks reported: an empty check list is never green");
-  const bad = checks.filter((c) => c.bucket !== "pass" && c.bucket !== "skipping");
-  if (bad.length > 0) throw new Refusal(`MERGE_REFUSED checks not green: ${bad.map((c) => `${c.name}=${c.bucket}`).join(", ")}`);
-  if (!checks.some((c) => c.bucket === "pass")) throw new Refusal("MERGE_REFUSED every check was skipped");
-  if (opts.dryRun) return `MERGE_OK ${pr.id} head=${sha} (dry run)`;
-  await gh(d, ["pr", "merge", String(pr.number), "--repo", pr.repo, "--squash", "--match-head-commit", sha]);
-  return `MERGED ${pr.id} head=${sha}`;
+  let local: VerifyReceipt | undefined;
+  if (checks.length === 0) {
+    // No CI at all: an empty list is still never green on its own, but a verification
+    // recorded against this exact head is evidence the same way a green check is.
+    local = d.store.verify(pr.id, sha);
+    if (!local) {
+      throw new Refusal(
+        `MERGE_REFUSED no checks reported and no local evidence at head ${sha.slice(0, 12)} (run: ddolmeng verify ${pr.id} -- <command>)`,
+      );
+    }
+    if (!local.ok) throw new Refusal(`MERGE_REFUSED local evidence at ${sha.slice(0, 12)} failed: ${local.command}`);
+  } else {
+    const bad = checks.filter((c) => c.bucket !== "pass" && c.bucket !== "skipping");
+    if (bad.length > 0) throw new Refusal(`MERGE_REFUSED checks not green: ${bad.map((c) => `${c.name}=${c.bucket}`).join(", ")}`);
+    if (!checks.some((c) => c.bucket === "pass")) throw new Refusal("MERGE_REFUSED every check was skipped");
+  }
+  const basis = local ? " (local evidence)" : "";
+  if (opts.dryRun) return `MERGE_OK ${pr.id} head=${sha} (dry run)${basis}`;
+  const method = opts.method === "squash" ? "--squash" : "--merge";
+  await gh(d, ["pr", "merge", String(pr.number), "--repo", pr.repo, method, "--match-head-commit", sha]);
+  return `MERGED ${pr.id} head=${sha}${basis}`;
 }
 
 export const ROLES: readonly Role[] = ["lead", "duty"];

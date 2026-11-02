@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { done, dutyTick, mergeGate, ready, Refusal, report, review, send, startLane } from "../src/harness.ts";
+import { done, dutyTick, mergeGate, ready, Refusal, report, review, send, startLane, verifyLocally } from "../src/harness.ts";
 import { World } from "./fake.ts";
 
 function setup() {
@@ -119,7 +119,8 @@ describe("review + merge gate", () => {
     w.reviewer = () => ({ code: 0, stdout: "no findings\nVERDICT: CLEAR" });
     await review(d, "o/r#7", "some/model");
     expect(d.store.receipt("o/r#7", head)!.model).toBe("some/model");
-    await expect(mergeGate(d, "o/r#7")).rejects.toThrow("never green");
+    // an empty check list on its own still never merges
+    await expect(mergeGate(d, "o/r#7")).rejects.toThrow("no local evidence");
     gh(w, [{ name: "test", bucket: "fail" }, { name: "lint", bucket: "pass" }]);
     await expect(mergeGate(d, "o/r#7")).rejects.toThrow("test=fail");
     gh(w, [{ name: "test", bucket: "skipping" }]);
@@ -127,6 +128,44 @@ describe("review + merge gate", () => {
     gh(w, [{ name: "test", bucket: "pass" }, { name: "docs", bucket: "skipping" }]);
     expect(await mergeGate(d, "o/r#7")).toBe(`MERGED o/r#7 head=${head}`);
     expect(w.calls.at(-1)!.argv).toContain("--match-head-commit");
+  });
+
+  test("with no checks, merge needs local evidence recorded at the exact head", async () => {
+    const { w, d } = setup();
+    gh(w, []);
+    await review(d, "o/r#9");
+    await expect(mergeGate(d, "o/r#9")).rejects.toThrow("no local evidence");
+
+    // evidence recorded against another head is not evidence for this one
+    d.store.saveVerify({ pr: "o/r#9", sha: "b".repeat(40), ok: true, command: "bun test", at: 1, output: "" });
+    await expect(mergeGate(d, "o/r#9")).rejects.toThrow("no local evidence");
+
+    // a failing run is recorded and refused, never silently dropped
+    w.runner = () => ({ code: 1, stdout: "2 fail" });
+    expect((await verifyLocally(d, "o/r#9", ["bun", "test"])).ok).toBe(false);
+    await expect(mergeGate(d, "o/r#9")).rejects.toThrow("failed: bun test");
+
+    // a passing run at this head is accepted in place of green checks
+    w.runner = () => ({ code: 0, stdout: "69 pass" });
+    const r = await verifyLocally(d, "o/r#9", ["bun", "test"]);
+    expect([r.ok, r.sha]).toEqual([true, head]);
+    expect(await mergeGate(d, "o/r#9")).toBe(`MERGED o/r#9 head=${head} (local evidence)`);
+    expect(w.calls.at(-1)!.argv).toContain("--match-head-commit");
+
+    // merges as a merge commit by default; --squash is opt-in
+    expect(w.calls.at(-1)!.argv).toContain("--merge");
+    expect(w.calls.at(-1)!.argv).not.toContain("--squash");
+    await mergeGate(d, "o/r#9", { method: "squash" });
+    expect(w.calls.at(-1)!.argv).toContain("--squash");
+
+    // red checks still win over local evidence when CI does report
+    gh(w, [{ name: "test", bucket: "fail" }]);
+    await expect(mergeGate(d, "o/r#9")).rejects.toThrow("test=fail");
+  });
+
+  test("verifyLocally refuses an empty command", async () => {
+    const { d } = setup();
+    await expect(verifyLocally(d, "o/r#9", [])).rejects.toThrow("give the command after --");
   });
 
   test("a reviewer without a VERDICT line writes no receipt", async () => {
